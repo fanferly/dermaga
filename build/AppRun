@@ -1,0 +1,27 @@
+#!/bin/sh
+# Start script of the AppImage. Chromium's sandbox is never turned off here: where the
+# system does not let it start, this says what to do and stops.
+APPDIR="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+export APPDIR
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# The sandbox needs unprivileged user namespaces (an AppImage cannot carry a setuid helper).
+# A process with an AppArmor profile of its own may have been allowed them: then just start.
+label="$(cat /proc/self/attr/current 2>/dev/null || true)"
+if command -v unshare >/dev/null 2>&1 && ! unshare -Ur true 2>/dev/null; then
+  case "$label" in
+    ''|unconfined*)
+      message="Dermaga cannot start: this system does not let it use its sandbox.
+
+Install the .deb package instead, or add an AppArmor profile for this AppImage.
+See \"Linux\" in https://github.com/fanferly/dermaga#readme"
+      printf '%s\n' "$message" >&2
+      if command -v zenity >/dev/null 2>&1; then LD_LIBRARY_PATH='' zenity --error --no-markup --text="$message" 2>/dev/null
+      elif command -v kdialog >/dev/null 2>&1; then LD_LIBRARY_PATH='' kdialog --error "$message" 2>/dev/null
+      fi
+      exit 1
+      ;;
+  esac
+fi
+
+exec "$APPDIR/dermaga" "$@"

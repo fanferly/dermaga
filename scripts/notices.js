@@ -60,6 +60,39 @@ function licenseTexts({ dir, name }) {
   return files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n').trim()).join('\n\n');
 }
 
+/*
+ * Microsoft's console host from Windows Terminal, which node-pty carries as programs for
+ * Windows. The Windows package includes conpty.dll and OpenConsole.exe.
+ */
+const CONPTY = () => {
+  const [version] = fs.readdirSync(path.join(root, 'node_modules', 'node-pty', 'third_party', 'conpty'));
+  return [`Windows Console (ConPTY): conpty.dll and OpenConsole.exe ${version} (MIT)`,
+    'From https://github.com/microsoft/terminal, as shipped in node-pty. In the',
+    'Windows package only.',
+    '',
+    'Copyright (c) Microsoft Corporation. All rights reserved.',
+    '',
+    'MIT License',
+    '',
+    'Permission is hereby granted, free of charge, to any person obtaining a copy',
+    'of this software and associated documentation files (the "Software"), to deal',
+    'in the Software without restriction, including without limitation the rights',
+    'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
+    'copies of the Software, and to permit persons to whom the Software is',
+    'furnished to do so, subject to the following conditions:',
+    '',
+    'The above copyright notice and this permission notice shall be included in all',
+    'copies or substantial portions of the Software.',
+    '',
+    'THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+    'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
+    'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
+    'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
+    'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
+    'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE',
+    'SOFTWARE.'];
+};
+
 function build() {
   const list = [...shipped(), ...copied()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
   for (const p of list) {
@@ -79,6 +112,7 @@ function build() {
     ...list.map((p) => `- ${p.name} ${p.version} (${p.license})`),
     '',
     ...list.flatMap((p) => [rule, `${p.name} ${p.version} (${p.license})`, rule, '', licenseTexts(p), '']),
+    rule, ...CONPTY().slice(0, 1), rule, '', ...CONPTY().slice(1), '',
   ].join('\n');
 }
 
