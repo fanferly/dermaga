@@ -2,15 +2,16 @@
 
 by Lumiera
 
-SSH terminal and SFTP file manager in one window, for Windows. One sign-in per server.
+Local terminals, SSH terminals and an SFTP file manager in one window, for Windows and Linux. One sign-in per server.
 
 ![Dermaga with a terminal above, files of this PC on the left and files of the server on the right](docs/screenshot.png)
 
+- Terminals on this computer in tabs: PowerShell 7, Windows PowerShell, Command Prompt and every WSL distribution; on Linux your login shell. No server, port or password needed.
 - Saved servers in folders, with search. Import from PuTTY and MTPuTTY; export and import connection files.
 - Terminal tabs with find, copy and paste, and Reconnect.
 - File panel for the server, optionally beside a panel for this PC. Upload, download, drag between the panels, a transfer queue, permissions, Duplicate and Move to.
 - Edit server files in your own editor; each save is uploaded. Files on this PC open in the same editor.
-- The file panel can follow the folder of the terminal (Linux servers).
+- The file panel can follow the folder of the terminal.
 - WSL distributions work as connections, with no password and no open port.
 - Resizable panels; the server list and the file panel can be collapsed.
 - Says when a newer version is out; nothing is installed without your click.
@@ -23,15 +24,45 @@ Get the latest `dermaga-v...` release from [lumiera-releases](https://github.com
 | --- | --- |
 | `Dermaga-Setup-<version>.exe` | Installer. |
 | `Dermaga-<version>-win-x64.zip` | Portable. Unzip and run `Dermaga.exe`. |
-| `SHA256SUMS.txt` | Checksums of the two files above. |
+| `Dermaga-<version>-linux-x64.deb` | Debian, Ubuntu and relatives: `sudo apt install ./Dermaga-<version>-linux-x64.deb` |
+| `Dermaga-<version>-linux-x64.AppImage` | Other Linux systems. See [Linux](#linux). |
+| `SHA256SUMS.txt` | Checksums of the files above. |
 
 The files are not code-signed, so SmartScreen may show a warning the first time.
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit.
+- Windows 10 or 11, 64-bit (local terminals need Windows 10 version 1809 or newer), or 64-bit x86 Linux with a graphical desktop and glibc 2.34 or newer (Ubuntu 22.04, Debian 12 or later).
 - A server with SSH; the file panel needs SFTP.
 - For WSL connections, `openssh-server` inside the distribution. For Debian and Ubuntu the app offers to install it, and asks first.
+
+## Local terminals
+
+Press **+** beside the tabs to pick a shell, or Ctrl+Shift+T for the one used last. **Pin This PC to the sidebar** in the same menu keeps a row for it among the servers. A local tab shows the files of this PC where a server tab shows the files of the server.
+
+- Terminals run with your normal rights, never elevated, and your shell profiles are not changed.
+- Environment variables starting with `ELECTRON_`, `NODE_`, `npm_` or `DERMAGA_` are not handed to terminals.
+- Closing a tab or the app asks first while a program is running, then ends it. A program that detaches itself completely (a daemon, a `tmux` server) keeps running, as in other terminals.
+- **Follow**: on Linux it works for your shell. On Windows it works only if the prompt of your PowerShell or Command Prompt already reports the folder (OSC 9;9 or OSC 7). It does not work for WSL tabs; for those, the places button of This PC offers the home folders of the distribution.
+
+## Linux
+
+The `.deb` is the simplest: it installs a menu entry and, on Ubuntu 24.04 and newer, the AppArmor profile that lets Chromium's sandbox start. Remove it with `sudo apt remove dermaga`.
+
+The AppImage needs FUSE (`fusermount3` or `fusermount`). Chromium's sandbox is never switched off, so on systems that restrict unprivileged user namespaces (Ubuntu 23.10 and newer do) the AppImage says it cannot start until you allow it. Keep it at a fixed place, then create `/etc/apparmor.d/dermaga-appimage` with that path:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile dermaga-appimage "/home/you/Applications/Dermaga.AppImage" flags=(unconfined) {
+  userns,
+}
+```
+
+and load it with `sudo apparmor_parser -r /etc/apparmor.d/dermaga-appimage`.
+
+Passwords can be saved only when a keyring (GNOME Keyring or KWallet) is running. Importing from PuTTY's registry and WSL connections are Windows features; importing an MTPuTTY file works everywhere. A new version is announced, and the button opens the release page.
 
 ## Updates
 
@@ -42,7 +73,7 @@ To switch it off, open About and untick **Check for updates automatically**. **C
 When there is a newer version, a bar offers **What's new**, **Update**, **Later** and **Skip this version**:
 
 - Installed copy: Update downloads the installer from that release, checks its size and its SHA-256 against `SHA256SUMS.txt`, asks before closing open sessions, then installs and starts the app again. Downloads go over HTTPS to GitHub only.
-- Portable copy: Update opens the release page in your browser.
+- Portable copy and Linux: the button opens the release page in your browser.
 
 The checksum catches a damaged or swapped download, but it comes from the same release as the installer, and the files are not code-signed: it is no protection if the release account itself is taken over.
 
@@ -50,7 +81,7 @@ The checksum catches a damaged or swapped download, but it comes from the same r
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Shift+T | Add server |
+| Ctrl+Shift+T | New local terminal (the shell used last) |
 | Ctrl+Shift+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |
 | Ctrl+Shift+F | Find in the terminal |
@@ -65,14 +96,14 @@ A bar between two areas can be dragged, moved with the arrow keys once it has th
 
 ## Passwords and host keys
 
-- Saving a password or key passphrase is optional. Saved ones are encrypted with Electron `safeStorage` (Windows DPAPI, tied to your Windows account) and kept in `%APPDATA%\Dermaga\secrets.json`. If encryption is not available, nothing is saved; there is no plain text fallback.
+- Saving a password or key passphrase is optional. Saved ones are encrypted with Electron `safeStorage` (Windows DPAPI tied to your Windows account, or the key in your Linux keyring) and kept in `secrets.json` in the data folder. If encryption is not available, nothing is saved; there is no plain text fallback.
 - A saved password is only used by the main process to sign in. It is never sent back to the window.
 - Other programs running under your Windows account can use DPAPI too. Saved passwords are only as safe as that account.
 - A new server's host key is shown with its SHA256 fingerprint and must be trusted by you. If a known server's key changes, the connection is refused; you have to remove the saved key yourself before connecting again.
 - Importing from PuTTY or MTPuTTY never imports passwords.
 - Exported connection files have no passwords unless you ask for them; then they are encrypted with a file password (scrypt and AES-256-GCM), which cannot be recovered.
 
-Data is kept in `%APPDATA%\Dermaga\`. To report a security problem, see [SECURITY.md](SECURITY.md).
+Data is kept in `%APPDATA%\Dermaga\` on Windows and `~/.config/Dermaga/` on Linux. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Known limits
 
@@ -81,8 +112,8 @@ Data is kept in `%APPDATA%\Dermaga\`. To report a security problem, see [SECURIT
 - Starting can take long on some computers for reasons outside the app, such as virus scanning. About > Startup times shows where the time went.
 - `.ppk` keys work only in PPK version 2 format (RSA or DSS). Convert others in PuTTYgen with Conversions > Export OpenSSH key.
 - Older servers may need the "legacy algorithms" option of the connection.
-- Following the terminal folder needs Linux on the server and does not work inside `screen` or `tmux`.
-- Editing a server file works through a local working copy in `%APPDATA%\Dermaga\edit\`. No editing with `sudo`.
+- Following the terminal folder of a server needs Linux on the server and does not work inside `screen` or `tmux`.
+- Editing a server file works through a local working copy in the `edit` folder of the data folder. No editing with `sudo`.
 - Folders are not synchronised or compared, and files are not transferred directly between two servers.
 
 ## Build
@@ -94,10 +125,13 @@ git clone https://github.com/fanferly/dermaga.git
 cd dermaga
 npm ci
 npm start          # run from source
-npm run dist       # installer and zip in dist/
+npm run dist       # Windows installer and zip in dist/
+npm run dist:linux # AppImage and .deb in dist/ (on Linux)
 ```
 
-`npm run dist` also rewrites `THIRD_PARTY_NOTICES.txt`. It works on Windows and on Linux. The icons in `src/renderer/icons.js` are written by `npm run icons` from the `lucide-static` package.
+On Linux, `npm ci` compiles the terminal library (`node-pty`) and needs `python3`, `make` and a C++ compiler.
+
+Both also rewrite `THIRD_PARTY_NOTICES.txt`. `npm run dist` works on Windows and on Linux. The icons in `src/renderer/icons.js` are written by `npm run icons` from the `lucide-static` package.
 
 ## Test
 
@@ -111,6 +145,8 @@ npm run test:ui    # the real app, under xvfb
 To test a packaged build: `DERMAGA_APP=dist/win-unpacked/resources/app.asar npm run test:ui`.
 
 On Windows, `npm test` runs the tests that do not need Linux and reports the others as skipped. `npm run test:windows` is a smoke test of the packaged app (run `npm run dist` first); it uses a temporary profile and temporary files.
+
+`xvfb-run -a npm run test:linux -- /usr/bin/dermaga` starts an installed Linux package as a normal user and checks that the sandbox is on and a local terminal works. It takes the path of an AppImage too.
 
 ## Contributing
 
