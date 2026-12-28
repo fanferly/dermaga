@@ -14,6 +14,7 @@ const Files = (() => {
 
   function show(next) {
     if (tab?.files) tab.files.scroll = $('#filelist').scrollTop;
+    if (next !== tab) delete $('#path').dataset.typing;
     tab = next;
     /* The hidden-files setting may have changed while another tab was in front. */
     if (tab?.files?.loaded) list.arrange(tab.files);
@@ -132,8 +133,8 @@ const Files = (() => {
   function render() {
     const ready = tab && state(tab).loaded;
     const s = tab ? state(tab) : null;
-    $('#path').value = ready ? s.path : '';
     $('#path').disabled = !tab || tab.status !== 'connected';
+    showPath($('#path'), ready ? s.path : '');
     for (const b of document.querySelectorAll('#panel .panel-tools button')) {
       const act = b.dataset.act;
       b.disabled = act !== 'hidden' && act !== 'follow' && act !== 'local' && (!tab || tab.status !== 'connected' || (!ready && act !== 'refresh' && act !== 'home'));
@@ -440,6 +441,7 @@ const Files = (() => {
       if (b.dataset.act === 'download' && App.localMode()) downloadTo(Local.currentPath());
       else act(b.dataset.act, b);
     });
+    watchPathBox($('#path'));
     $('#path').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.value) go(e.target.value);
       if (e.key === 'Escape') e.target.value = tab?.files?.path || '';

@@ -15,6 +15,7 @@ const Local = (() => {
 
   function show(next) {
     if (list && App.localMode()) state().scroll = $('#locallist').scrollTop;
+    if (next !== tab) delete $('#local-path').dataset.typing;
     tab = next;
     if (!App.localMode()) return;
     if (state().loaded) list.arrange(state());
@@ -101,7 +102,7 @@ const Local = (() => {
 
   function render() {
     const s = state();
-    $('#local-path').value = s.loaded ? s.path : '';
+    showPath($('#local-path'), s.loaded ? s.path : '');
     for (const b of document.querySelectorAll('#localpanel [data-local]')) {
       const act = b.dataset.local;
       b.disabled = act === 'hidden' || act === 'refresh' ? false : !s.loaded || (act === 'up' && !s.parent);
@@ -239,6 +240,7 @@ const Local = (() => {
     for (const b of panel.querySelectorAll('[data-local]')) b.addEventListener('click', () => act(b.dataset.local));
     $('#local-places').addEventListener('click', (e) => placesMenu(e.currentTarget));
     $('#local-drive').addEventListener('change', (e) => go(e.target.value));
+    watchPathBox($('#local-path'));
     $('#local-path').addEventListener('keydown', (e) => {
       /* A network path counts as typed only here. */
       if (e.key === 'Enter' && e.target.value) go(e.target.value, { typed: true });

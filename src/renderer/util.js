@@ -162,3 +162,16 @@ function formatSize(n) {
   do { n /= 1024; i++; } while (n >= 1024 && i < units.length - 1);
   return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
 }
+
+/*
+ * Path boxes: a listing that arrives while the user is typing must not replace the text.
+ * Enter, Escape and leaving the box end the typing.
+ */
+function watchPathBox(input) {
+  input.addEventListener('input', () => { input.dataset.typing = '1'; });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') delete input.dataset.typing; }, true);
+  input.addEventListener('blur', () => { delete input.dataset.typing; });
+}
+function showPath(input, value) {
+  if (!input.dataset.typing || input.disabled) input.value = value;
+}

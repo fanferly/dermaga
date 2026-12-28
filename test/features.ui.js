@@ -206,6 +206,16 @@ module.exports = async (ctx) => {
     }
     await clearToasts();
     await goLocal(pc);
+    /* A listing that arrives late must not replace a path that is being typed. */
+    for (const [box, panel] of [['#local-path', 'Local'], ['#path', 'Files']]) {
+      const before = await page().inputValue(box);
+      await page().fill(box, '/half/typed');
+      await page().evaluate((name) => (name === 'Local' ? Local : Files).refresh(), panel); // eslint-disable-line no-undef
+      await new Promise((r) => setTimeout(r, 700));
+      assert.strictEqual(await page().inputValue(box), '/half/typed', panel);
+      await page().press(box, 'Escape');
+      assert.strictEqual(await page().inputValue(box), before);
+    }
     /* The window has no way to read a file or run one. */
     const api = await page().evaluate(() => Object.keys(window.dermaga));
     assert.ok(!api.some((k) => /read(?!Clipboard)|writeFile|openPath|exec|launch|spawn/i.test(k)), api.join());
