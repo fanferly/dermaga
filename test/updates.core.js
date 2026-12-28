@@ -196,3 +196,17 @@ test('startup times: steps from process creation, and nothing that names a folde
   assert.strictEqual(startup.runsFrom('D:\\Tools\\Dermaga.exe', win), 'another folder');
   assert.strictEqual(startup.runsFrom('C:\\Users\\demo\\Downloads2\\Dermaga.exe', win), 'another folder');
 });
+
+test('update: version 0.4.0 takes a release that also holds the Linux packages', () => {
+  const { build } = require('../package.json');
+  const name = (pattern, ext) => pattern.replace('${version}', '0.5.0').replace('${ext}', ext);
+  const files = [name(build.nsis.artifactName, 'exe'), name(build.win.artifactName, 'zip'), name(build.linux.artifactName, 'AppImage'), name(build.linux.artifactName, 'deb')];
+  assert.deepStrictEqual(files, ['Dermaga-Setup-0.5.0.exe', 'Dermaga-0.5.0-win-x64.zip', 'Dermaga-0.5.0-linux-x64.AppImage', 'Dermaga-0.5.0-linux-x64.deb']);
+  const asset = (file) => ({ name: file, size: 1000, browser_download_url: `${updates.DOWNLOADS}/dermaga-v0.5.0/${file}` });
+  const found = updates.findRelease([{ tag_name: 'dermaga-v0.5.0', draft: false, prerelease: true, assets: [...files, 'SHA256SUMS.txt'].map(asset) }], '0.4.0');
+  assert.strictEqual(found.setup.name, files[0]);
+  assert.ok(found.sums);
+  /* The list as sha256sum writes it for all four files. */
+  const sums = files.map((file, i) => `${String(i + 1).repeat(64)}  ${file}\n`).join('');
+  assert.strictEqual(updates.parseSums(sums, found.setup.name), '1'.repeat(64));
+});

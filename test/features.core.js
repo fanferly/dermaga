@@ -146,7 +146,8 @@ test('editors: Notepad++ by fixed folders or App Paths, Windows only', async () 
   for (const bad of ['notepad++.exe', 'C:\\x\\calc.exe', '\\\\host\\s\\notepad++.exe']) {
     assert.strictEqual(await editors.findNotepadPlusPlus({ platform: 'win32', env, exists: () => false, runReg: async () => `    (Default)    REG_SZ    ${bad}` }), null);
   }
-  assert.deepStrictEqual(await editors.findEditors({ platform: 'linux', env, exists: () => true, runReg: reg }), {});
+  const onLinux = await editors.findEditors({ platform: 'linux', env, exists: () => true, runReg: reg });
+  assert.ok(!('notepad' in onLinux) && !('notepad++' in onLinux) && Object.values(onLinux).every((p) => p.startsWith('/')));
   const found = { 'notepad++': x86, notepad };
   assert.strictEqual(editors.pick('default', found, { editor: 'auto' }), x86);
   assert.strictEqual(editors.pick('default', { notepad }, { editor: 'notepad++' }), notepad);

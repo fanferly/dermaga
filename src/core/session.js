@@ -9,14 +9,13 @@ const { Client, utils } = require('ssh2');
 const constants = require('ssh2/lib/protocol/constants.js');
 const { fingerprint, keyType } = require('./hostkeys');
 const { CWD_COMMAND, parseCwd, unknown, unsupported } = require('./cwd');
+const { HIGH_WATER, LOW_WATER } = require('./flow');
 
 const CONNECT_TIMEOUT = 20000;
 const CWD_TIMEOUT = 3000;
 const CWD_MAX_OUTPUT = 16 * 1024;
 const EXEC_MAX_OUTPUT = 16 * 1024;
 const CANCEL_WAIT = 3000;
-const HIGH_WATER = 1024 * 1024;
-const LOW_WATER = 256 * 1024;
 const PPK_HINT = 'This PuTTY key format is not supported. Open it in PuTTYgen, then Conversions > Export OpenSSH key, and select the exported file.';
 const LEGACY = {
   kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'],

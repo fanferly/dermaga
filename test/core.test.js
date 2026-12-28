@@ -933,3 +933,4 @@ require('./features.core');
 require('./local.core');
 require('./wsl.core');
 require('./updates.core');
+require('./terminal.core');

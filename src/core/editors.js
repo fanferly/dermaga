@@ -31,9 +31,25 @@ async function findNotepadPlusPlus({ platform = process.platform, env = process.
   return null;
 }
 
+/* Common editors of a Linux desktop, at the places their packages put them. */
+const LINUX_EDITORS = {
+  gedit: ['/usr/bin/gedit'],
+  'gnome-text-editor': ['/usr/bin/gnome-text-editor'],
+  kate: ['/usr/bin/kate'],
+  mousepad: ['/usr/bin/mousepad'],
+  code: ['/usr/bin/code', '/snap/bin/code'],
+};
+const NAMES = { 'notepad++': 'Notepad++', notepad: 'Notepad', gedit: 'gedit', 'gnome-text-editor': 'Text Editor', kate: 'Kate', mousepad: 'Mousepad', code: 'Visual Studio Code' };
+
 async function findEditors(options) {
   const { platform = process.platform, env = process.env, exists = fs.existsSync } = options;
   const out = {};
+  if (platform === 'linux') {
+    for (const [id, places] of Object.entries(LINUX_EDITORS)) {
+      const found = places.find((p) => exists(p));
+      if (found) out[id] = found;
+    }
+  }
   const plus = await findNotepadPlusPlus(options);
   if (plus) out['notepad++'] = plus;
   if (platform === 'win32') {
@@ -52,21 +68,21 @@ function checkProgram(path, platform = process.platform, exists = fs.existsSync)
 
 /* The program path for a menu choice, or null when the user still has to pick one. */
 function pick(choice, found, settings) {
-  if (choice === 'notepad++' || choice === 'notepad') {
-    if (!found[choice]) throw new Error(`${choice === 'notepad' ? 'Notepad' : 'Notepad++'} was not found on this computer.`);
+  if (Object.hasOwn(NAMES, choice)) {
+    if (!found[choice]) throw new Error(`${NAMES[choice]} was not found on this computer.`);
     return found[choice];
   }
   if (choice !== 'default') throw new Error('Unknown editor');
   if (settings.editor === 'custom' && settings.editorPath) return settings.editorPath;
-  return found[settings.editor] || found['notepad++'] || found.notepad || null;
+  return found[settings.editor] || found['notepad++'] || found.notepad || Object.values(found)[0] || null;
 }
 
 /* Argument array, no shell, detached: the file name can never become a command. */
-function launch(spawn, exe, file) {
+function launch(spawn, exe, file, env) {
   return new Promise((resolve, reject) => {
     const failed = (e) => reject(new Error(`Could not start ${nodePath.basename(exe)} (${e.code || e.message})`));
     try {
-      const child = spawn(exe, [file], { detached: true, stdio: 'ignore', shell: false });
+      const child = spawn(exe, [file], { detached: true, stdio: 'ignore', shell: false, ...(env ? { env } : {}) });
       child.once('error', failed);
       child.once('spawn', () => { child.unref(); resolve(); });
     } catch (e) {
@@ -75,4 +91,4 @@ function launch(spawn, exe, file) {
   });
 }
 
-module.exports = { findEditors, findNotepadPlusPlus, parseRegValue, checkProgram, pick, launch };
+module.exports = { findEditors, findNotepadPlusPlus, parseRegValue, checkProgram, pick, launch, NAMES };
