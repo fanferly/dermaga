@@ -3,7 +3,7 @@
 'use strict';
 /*
  * Smoke test of the packaged app on Windows, with a temporary profile and invented data:
- * window, DPAPI, local panel, Recycle Bin, editing a local file, a splitter, the collapsed
+ * window, DPAPI, local terminals, local panel, Recycle Bin, editing a local file, a splitter, the collapsed
  * sidebar and the startup times of three starts. Run after "npm run dist".
  * The update check is switched off, so nothing is asked of the internet.
  *
@@ -203,6 +203,74 @@ function fakeEditor(dir) {
         await printStartup(label, waited);
       }
     });
+
+    const terminalText = () => page.evaluate(() => document.querySelector('.term-pane.active .xterm-rows')?.textContent.replace(/\u00a0/g, ' ') || '');
+    const see = (text) => until(async () => (await terminalText()).includes(text), `"${text}" in the terminal`);
+    const type = async (command) => {
+      await page.locator('.term-pane.active .xterm-screen').click();
+      await page.keyboard.type(command);
+      await page.keyboard.press('Enter');
+    };
+    const pings = () => execFileSync('tasklist', ['/FI', 'IMAGENAME eq PING.EXE', '/NH', '/FO', 'CSV']).toString().split(/\r?\n/).filter((l) => /^"PING\.EXE"/i.test(l)).length;
+    const setSize = (w, h) => app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), [w, h]);
+    const columns = () => page.evaluate(() => Tabs.current().term.cols);
+    const openShell = async (name) => {
+      await page.click('#btn-new');
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}(\\s*Ctrl\\+Shift\\+T)?$`) }).click();
+      await page.waitForSelector('.tab.active.connected', { timeout: 60000 });
+    };
+    const closeRunning = async () => {
+      await page.locator('.tab.active button').click();
+      await page.locator('dialog[open]').getByRole('button', { name: 'Close tab', exact: true }).click();
+      await until(async () => (await page.locator('.tab').count()) === 0, 'the tab to close');
+    };
+    /* The typed line is shown too, so each answer differs from what was typed. */
+    const shells = [
+      { name: 'Windows PowerShell', say: '"sum-$(6*7)"', answer: 'sum-42', width: '"cols-$($Host.UI.RawUI.WindowSize.Width)-end"', child: 'Start-Process ping -ArgumentList "-n","600","127.0.0.1" -NoNewWindow -RedirectStandardOutput "$env:TEMP\\dermaga-ping.txt"' },
+      { name: 'Command Prompt', say: 'echo sum-^42', answer: 'sum-42', width: null, child: 'start /b ping -n 600 127.0.0.1 >nul' },
+    ];
+    for (const shell of shells) {
+      await step(`local terminal: ${shell.name} runs a command, resizes, reports its exit code and ends its children`, async () => {
+        await setSize(1280, 800);
+        await openShell(shell.name);
+        await type(shell.say);
+        await see(shell.answer);
+        const wide = await columns();
+        await setSize(940, 700);
+        await until(async () => (await columns()) < wide, 'fewer columns');
+        const narrow = await columns();
+        await sleep(500);
+        if (shell.width) {
+          await type(shell.width);
+          await see(`cols-${narrow}-end`);
+        } else {
+          await type('mode con');
+          await until(async () => new RegExp(`Columns:\\s*${narrow}(?!\\d)`).test(await terminalText()), `${narrow} columns in "mode con"`);
+        }
+        await type('exit 7');
+        await page.waitForSelector('.term-pane.active .term-status >> text=Process ended (exit 7)');
+        await page.locator('.term-pane.active').getByRole('button', { name: 'Restart' }).click();
+        await page.waitForSelector('.tab.active.connected', { timeout: 60000 });
+        await type(shell.say);
+        await see(shell.answer);
+        const before = pings();
+        await type(shell.child);
+        await until(() => pings() === before + 1, 'the child program');
+        await closeRunning();
+        await until(() => pings() === before, 'the child program to end');
+      });
+    }
+
+    const distros = (await page.evaluate(() => window.dermaga.localShells())).shells.filter((s) => s.kind === 'wsl');
+    if (!distros.length) console.log('skip local terminal in WSL: this computer has no distribution');
+    else {
+      await step(`local terminal: ${distros[0].name}`, async () => {
+        await openShell(distros[0].name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        await type('echo sum-$((6*7))');
+        await see('sum-42');
+        await closeRunning();
+      });
+    }
 
     await step('no errors in the window', async () => assert.deepStrictEqual(errors, []));
   } catch (e) {

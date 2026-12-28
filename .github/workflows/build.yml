@@ -47,6 +47,77 @@ jobs:
           name: ui-screenshots
           path: test/shots/
 
+  # Builds the AppImage and the .deb and starts both as a normal user with the sandbox on,
+  # under the restriction on user namespaces that current Ubuntu has.
+  linux-packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth fuse3
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run dist:linux
+
+      - name: Nothing asks to run without the sandbox
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/deb" "$RUNNER_TEMP/appimage"
+          dpkg-deb -R dist/*.deb "$RUNNER_TEMP/deb"
+          (cd "$RUNNER_TEMP/appimage" && "$GITHUB_WORKSPACE"/dist/*.AppImage --appimage-extract > /dev/null)
+          if grep -e '--no-sandbox' "$RUNNER_TEMP"/deb/usr/share/applications/*.desktop "$RUNNER_TEMP"/deb/DEBIAN/* \
+              "$RUNNER_TEMP"/appimage/squashfs-root/AppRun "$RUNNER_TEMP"/appimage/squashfs-root/*.desktop; then
+            exit 1
+          fi
+
+      - name: Restrict user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+
+      - name: Install the .deb, use it, remove it
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -a node test/linux.smoke.js /usr/bin/dermaga
+          sudo apt-get remove -y dermaga
+          for left in /opt/Dermaga /usr/bin/dermaga /usr/share/applications/dermaga.desktop /etc/apparmor.d/dermaga; do
+            if [ -e "$left" ] || [ -L "$left" ]; then echo "::error::Left after removal: $left"; exit 1; fi
+          done
+
+      # Without a profile the AppImage must say why it cannot start; with the one from the
+      # README it must start with the sandbox on.
+      - name: AppImage
+        run: |
+          set -euo pipefail
+          image=$(readlink -f dist/*.AppImage)
+          if out=$(xvfb-run -a timeout 30 "$image" 2>&1); then echo "::error::It started without a profile"; exit 1; fi
+          echo "$out"
+          echo "$out" | grep -q 'does not let it use its sandbox'
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile dermaga-appimage "%s" flags=(unconfined) {\n  userns,\n}\n' "$image" |
+            sudo tee /etc/apparmor.d/dermaga-appimage
+          sudo apparmor_parser -r /etc/apparmor.d/dermaga-appimage
+          xvfb-run -a node test/linux.smoke.js "$image"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dermaga-linux
+          if-no-files-found: error
+          path: |
+            dist/Dermaga-*-linux-x64.AppImage
+            dist/Dermaga-*-linux-x64.deb
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -121,7 +192,7 @@ jobs:
   # Publishes to fanferly/lumiera-releases. RELEASES_TOKEN: fine-grained token, Contents: read and write on that repo only.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-linux, windows]
+    needs: [test-linux, linux-packages, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -131,6 +202,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: dermaga
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: dermaga-linux
           path: dist
 
       - name: Release
@@ -148,7 +223,8 @@ jobs:
             exit 1
           fi
           cd dist
-          sha256sum "Dermaga-Setup-$version.exe" "Dermaga-$version-win-x64.zip" > SHA256SUMS.txt
+          files=("Dermaga-Setup-$version.exe" "Dermaga-$version-win-x64.zip" "Dermaga-$version-linux-x64.AppImage" "Dermaga-$version-linux-x64.deb")
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create "dermaga-v$version" --repo fanferly/lumiera-releases \
-            "Dermaga-Setup-$version.exe" "Dermaga-$version-win-x64.zip" SHA256SUMS.txt \
+            "${files[@]}" SHA256SUMS.txt \
             --title "Dermaga $version" --notes-file ../RELEASE_NOTES.md --prerelease --latest=false
