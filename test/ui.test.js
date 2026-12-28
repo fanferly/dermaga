@@ -37,6 +37,21 @@ async function until(check, what, timeout = 20000) {
   let app;
   let page;
   const errors = [];
+  /* Only the log of a CI run can be read, so a failed step says what the window looked like. */
+  const describe = async () => {
+    if (!page) return 'no window';
+    return page.evaluate(() => {
+      const text = (sel) => [...document.querySelectorAll(sel)].filter((n) => n.offsetParent || n.getClientRects().length).map((n) => n.innerText.replace(/\s+/g, ' ').trim().slice(0, 300));
+      const value = (sel) => document.querySelector(sel)?.value;
+      const active = document.activeElement;
+      return JSON.stringify({
+        size: [innerWidth, innerHeight], app: document.querySelector('#app')?.className, visibility: document.visibilityState,
+        focus: active ? `${active.tagName}#${active.id}` : null, windowFocused: document.hasFocus(),
+        localPath: value('#local-path'), path: value('#path'), toasts: text('.toast'), localMessage: text('#local-message'),
+        panelMessage: text('#panel-message'), localCount: text('#localcount'), dialogs: text('dialog[open]'), menu: text('#menu'),
+      });
+    }).catch((e) => `unreadable (${e.message.split('\n')[0]})`);
+  };
   const step = async (name, fn) => {
     const start = Date.now();
     try {
@@ -46,6 +61,7 @@ async function until(check, what, timeout = 20000) {
     } catch (e) {
       results.push(['fail', name]);
       console.log(`FAIL ${name}: ${e.message.split('\n').slice(0, 6).join(' | ')}`);
+      console.log(`     state after "${name}": ${await describe()}`);
       if (page) await page.screenshot({ path: path.join(shots, `fail-${results.length}.png`) }).catch(() => {});
       /* Escape only closes dialogs; sent to the shell it would swallow the next key. */
       for (let i = 0; i < 3 && page && await page.locator('dialog[open], #menu').count().catch(() => 0); i++) await page.keyboard.press('Escape').catch(() => {});
