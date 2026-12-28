@@ -110,8 +110,11 @@ test('update: check and download into a private folder; verified again before us
   assert.strictEqual(path.dirname(download.dir), f.dir);
   assert.ok(path.basename(download.dir).startsWith(updates.PREFIX));
   assert.deepStrictEqual(created, [download.dir]);
-  assert.strictEqual(fs.statSync(download.dir).mode & 0o777, 0o700);
-  assert.strictEqual(fs.statSync(download.file).mode & 0o777, 0o600);
+  /* Windows has no such bits; there the user's own temporary folder is private by its ACL. */
+  if (process.platform !== 'win32') {
+    assert.strictEqual(fs.statSync(download.dir).mode & 0o777, 0o700);
+    assert.strictEqual(fs.statSync(download.file).mode & 0o777, 0o600);
+  }
   assert.ok(fs.readFileSync(download.file).equals(f.setup));
   assert.deepStrictEqual(seen.at(-1), [f.setup.length, f.setup.length]);
   assert.strictEqual(await f.updater.verify(download), true);

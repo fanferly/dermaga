@@ -62,6 +62,7 @@ async function until(check, what, timeout = 20000) {
       results.push(['fail', name]);
       console.log(`FAIL ${name}: ${e.message.split('\n').slice(0, 6).join(' | ')}`);
       console.log(`     state after "${name}": ${await describe()}`);
+      if (page) console.log(`     terminal: ${JSON.stringify((await terminalText().catch(() => '')).replace(/ +/g, ' ').slice(-600))}`);
       if (page) await page.screenshot({ path: path.join(shots, `fail-${results.length}.png`) }).catch(() => {});
       /* Escape only closes dialogs; sent to the shell it would swallow the next key. */
       for (let i = 0; i < 3 && page && await page.locator('dialog[open], #menu').count().catch(() => 0); i++) await page.keyboard.press('Escape').catch(() => {});
@@ -202,6 +203,8 @@ async function until(check, what, timeout = 20000) {
       const c = await sizeMatches('c');
       await page.keyboard.press('Control+Shift+E');
       await page.waitForSelector('#panel', { state: 'visible' });
+      /* The shell redraws its line when the new size arrives; the next step types into it. */
+      await sleep(500);
       assert.ok(b > a && c > a, `${a} ${b} ${c}`);
     });
 
