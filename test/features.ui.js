@@ -216,6 +216,23 @@ module.exports = async (ctx) => {
       await page().press(box, 'Escape');
       assert.strictEqual(await page().inputValue(box), before);
     }
+    /* A listing that arrives between selecting the text and the first key must not end up in front of it. */
+    for (const box of ['#local-path', '#path']) {
+      const before = await page().inputValue(box);
+      for (const shown of ['', before]) {
+        await page().evaluate(([sel, empty, path]) => {
+          const n = document.querySelector(sel);
+          n.value = empty;
+          n.focus();
+          n.select();
+          showPath(n, path); // eslint-disable-line no-undef
+        }, [box, shown, before]);
+        await page().keyboard.insertText('/typed/after');
+        assert.strictEqual(await page().inputValue(box), '/typed/after', `${box} from "${shown}"`);
+        await page().press(box, 'Escape');
+        assert.strictEqual(await page().inputValue(box), before);
+      }
+    }
     /* The window has no way to read a file or run one. */
     const api = await page().evaluate(() => Object.keys(window.dermaga));
     assert.ok(!api.some((k) => /read(?!Clipboard)|writeFile|openPath|exec|launch|spawn/i.test(k)), api.join());

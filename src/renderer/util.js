@@ -165,7 +165,9 @@ function formatSize(n) {
 
 /*
  * Path boxes: a listing that arrives while the user is typing must not replace the text.
- * Enter, Escape and leaving the box end the typing.
+ * Enter, Escape and leaving the box end the typing. A listing that arrives after the whole
+ * text was selected, but before the first key, keeps it selected: the key still replaces
+ * the path instead of being added after the new one.
  */
 function watchPathBox(input) {
   input.addEventListener('input', () => { input.dataset.typing = '1'; });
@@ -173,5 +175,8 @@ function watchPathBox(input) {
   input.addEventListener('blur', () => { delete input.dataset.typing; });
 }
 function showPath(input, value) {
-  if (!input.dataset.typing || input.disabled) input.value = value;
+  if ((input.dataset.typing && !input.disabled) || input.value === value) return;
+  const whole = document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+  input.value = value;
+  if (whole) input.select();
 }
