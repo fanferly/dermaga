@@ -200,6 +200,19 @@ module.exports = async (ctx) => {
     await shot('t09-two-tabs');
   });
 
+  await step('Linux: passwords are kept only with a real keyring; no PuTTY or WSL menus', async () => {
+    const offered = (backend) => app().evaluate(({ safeStorage }, name) => {
+      safeStorage.isEncryptionAvailable = () => true;
+      safeStorage.getSelectedStorageBackend = () => name;
+    }, backend).then(() => page().evaluate(() => window.dermaga.secretsAvailable()));
+    assert.deepStrictEqual([await offered('basic_text'), await offered('unknown'), await offered('gnome_libsecret'), await offered('kwallet6')], [false, false, true, true]);
+    await page().click('#btn-import');
+    const items = (await page().getByRole('menuitem').allInnerTexts()).join('\n');
+    assert.match(items, /MTPuTTY/);
+    assert.ok(!/From PuTTY|WSL/.test(items), items);
+    await page().keyboard.press('Escape');
+  });
+
   await step('local terminals: a crash of the window leaves no program behind', async () => {
     await type('sleep 4322 & echo started-$((1+1))');
     await see('started-2');
