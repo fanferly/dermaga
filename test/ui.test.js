@@ -543,7 +543,7 @@ async function until(check, what, timeout = 20000) {
       await sleep(300);
       await page.keyboard.press('Enter');
       await see('single');
-      assert.strictEqual((await terminalText()).split('singlesingle').length, 1, 'pasted twice');
+      assert.ok(!(await terminalText()).includes('echo singlesingle'), 'pasted twice'); /* rows are joined without a break, so the output alone may follow */
       await app.evaluate(({ clipboard }) => clipboard.writeText(''));
       const row = await page.locator('.term-pane.active .xterm-screen').boundingBox();
       await page.mouse.click(row.x + 20, row.y + 8, { clickCount: 3 });

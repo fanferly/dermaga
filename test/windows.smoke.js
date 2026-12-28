@@ -182,9 +182,11 @@ function fakeEditor(dir) {
     await step('a splitter drags from beside its line; the sidebar collapses and returns', async () => {
       const width = () => page.locator('#sidebar').evaluate((n) => Math.round(n.getBoundingClientRect().width));
       const bar = await page.locator('.splitter[data-side=left]').boundingBox();
-      await page.mouse.move(bar.x + 7, bar.y + 300);
+      /* Beside the terminal: further down the bar above the panels crosses this one. */
+      const y = bar.y + 120;
+      await page.mouse.move(bar.x + 7, y);
       await page.mouse.down();
-      await page.mouse.move(bar.x + 67, bar.y + 300, { steps: 6 });
+      await page.mouse.move(bar.x + 67, y, { steps: 6 });
       await page.mouse.up();
       await until(async () => (await width()) > 280, 'the wider sidebar');
       const wide = await width();
