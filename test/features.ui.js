@@ -136,12 +136,13 @@ module.exports = async (ctx) => {
   await step('toolbars: one row for This PC, no middle column, what each button needs', async () => {
     const tops = await page().evaluate(() => [...document.querySelector('#localpanel .panel-tools').children].map((n) => { const b = n.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
     assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `local toolbar wraps: ${tops}`);
-    assert.deepStrictEqual(await page().locator('#localpanel .panel-tools > *').allInnerTexts().then((t) => t.filter((x) => !x.includes('/'))),
-      ['This PC', 'Places ▾', '↑ Up', 'Refresh', 'Hidden', 'New folder', 'Upload →']);
+    assert.deepStrictEqual(await page().locator('#localpanel .panel-tools button').evaluateAll((list) => list.map((b) => b.getAttribute('aria-label'))),
+      ['Places', 'Up', 'Refresh', 'Hidden files', 'New folder', 'Upload']);
+    assert.strictEqual(await page().locator('[data-local=upload]').innerText(), 'Upload');
     const r = await rows();
     assert.ok(Math.abs(r.remote.left - r.local.right - 4) < 1, `gap between the panels: ${r.remote.left - r.local.right}`);
     assert.strictEqual(await page().locator('[data-act=upload]').isVisible(), false);
-    assert.strictEqual(await page().locator('[data-act=download]').innerText(), '← Download');
+    assert.strictEqual(await page().locator('[data-act=download]').innerText(), 'Download');
     const state = (sel) => page().locator(sel).evaluate((b) => [b.disabled, b.title]);
     await page().locator('#locallist').click({ position: { x: 100, y: 300 } });
     await page().locator('#filelist').click({ position: { x: 100, y: 300 } });
@@ -173,7 +174,7 @@ module.exports = async (ctx) => {
     await page().mouse.up();
     await page().click('[data-act=local]');
     assert.strictEqual(await page().locator('[data-act=upload]').isVisible(), true);
-    assert.strictEqual(await page().locator('[data-act=download]').innerText(), 'Download');
+    assert.strictEqual(await page().locator('[data-act=download]').innerText(), '');
     assert.strictEqual(await page().locator('[data-act=download]').isEnabled(), true);
     await page().click('[data-act=local]');
     await localRow('photo.jpg').waitFor();

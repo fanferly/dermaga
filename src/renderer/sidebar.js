@@ -86,12 +86,12 @@ const Sidebar = (() => {
         const found = walk(f.id, depth + 1, seen);
         if (query && !found) continue;
         if (!open) nodes.length = at;
-        nodes.splice(at, 0, row('folder', f, depth, [el('span', { class: 'twisty', text: open ? '▾' : '▸' }), el('span', { class: 'label', text: f.name })]));
+        nodes.splice(at, 0, row('folder', f, depth, [el('span', { class: 'twisty', text: open ? '▾' : '▸' }), el('span', { class: 'kind-icon' }, icon('folder', 14)), el('span', { class: 'label', text: f.name })]));
         nodes[at].setAttribute('aria-expanded', String(open));
         count += found;
       }
       for (const s of data.servers.filter((x) => parentOf(x.folderId) === parent && matches(x)).sort(byName)) {
-        nodes.push(row('server', s, depth, [el('span', { class: 'glyph', text: '›_' }), el('span', { class: 'label', text: s.name }),
+        nodes.push(row('server', s, depth, [el('span', { class: 'kind-icon' }, icon(s.kind === 'wsl' ? 'square-terminal' : 'server', 14)), el('span', { class: 'label', text: s.name }),
           s.kind === 'wsl' ? el('span', { class: 'kind', text: 'WSL' }) : null]));
         count++;
       }
@@ -146,6 +146,7 @@ const Sidebar = (() => {
   async function edit(server, folderId) {
     if (server?.kind === 'wsl') return editWsl(server);
     const s = server || { name: '', host: '', port: 22, username: '', auth: 'password', keyPath: '', startDir: '', folderId: folderId || null, note: '' };
+    await App.secretsReady;
     const canStore = App.info.secretsAvailable;
     const field = (label, control, cls = '') => el('label', { class: cls }, el('span', { text: label }), control);
     const input = (value, props = {}) => el('input', { type: 'text', value: String(value ?? ''), spellcheck: 'false', ...props });
@@ -239,6 +240,7 @@ const Sidebar = (() => {
       preview = await ({ putty: api.importPutty, mtputty: api.importMtputty, file: api.importFile, wsl: api.importWsl })[source]();
     } catch (e) { return toast(e.message); }
     if (!preview) return undefined;
+    await App.secretsReady;
     if (!preview.items.length && source !== 'file') return toast(source === 'wsl' ? 'No WSL distributions to add.' : `No SSH sessions to import from ${preview.source}. Skipped: ${preview.skipped}.`, 'info');
     const boxes = preview.items.map((item) => el('input', { type: 'checkbox', checked: !item.duplicate }));
     const count = el('span', { class: 'hint' });
@@ -281,6 +283,7 @@ const Sidebar = (() => {
   }
 
   async function exportConnections() {
+    await App.secretsReady;
     const available = App.info.secretsAvailable;
     const include = el('input', { type: 'checkbox', disabled: !available });
     const secret = () => el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });

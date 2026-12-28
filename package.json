@@ -21,7 +21,8 @@
     "test:windows": "node test/windows.smoke.js",
     "notices": "node scripts/notices.js",
     "test:ui": "xvfb-run -a -s \"-screen 0 2200x1300x24\" node test/ui.test.js",
-    "dist": "node scripts/notices.js && node scripts/dist.js"
+    "dist": "node scripts/notices.js && node scripts/dist.js",
+    "icons": "node scripts/icons.js"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "lucide-static": "^1.96.0",
     "playwright-core": "^1.66.1"
   },
   "build": {

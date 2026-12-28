@@ -17,7 +17,12 @@ button.primary { background: var(--spark); border-color: var(--spark); color: va
 button.primary:hover:not(:disabled) { background: #5cc5e8; }
 button.danger { border-color: var(--rose); color: #ff8fab; }
 button.icon { background: transparent; border-color: transparent; padding: 2px 6px; }
-button[aria-pressed=true] { border-color: var(--spark); color: var(--spark); }
+button[aria-pressed=true] { border-color: var(--spark); color: var(--spark); background: rgba(56,182,224,.24); }
+button[aria-pressed=true]:hover:not(:disabled) { background: rgba(56,182,224,.34); }
+.icon-svg { flex: none; display: block; }
+button.tool { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; width: 28px; height: 28px; padding: 0; }
+button.tool.labelled { width: auto; padding: 0 8px; }
+button.tool .tool-label { font-size: 12px; }
 input[type=text], input[type=password], input[type=search], select, textarea { background: var(--night); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; padding: 5px 8px; width: 100%; min-width: 0; }
 input[type=checkbox] { accent-color: var(--spark); margin: 0; }
 textarea { resize: vertical; }
@@ -41,6 +46,17 @@ textarea { resize: vertical; }
 #app.local #empty { overflow: auto; justify-content: safe center; }
 #app.collapsed #empty, #app.collapsed .term-status { display: none; }
 #hsplit { background: var(--line); cursor: row-resize; touch-action: none; }
+/*
+ * The bars stay thin, but 12 px catch the pointer: mostly over the neighbour after the bar,
+ * so that the scroll bar of the list before it is covered by no more than 3 px.
+ */
+.splitter, #hsplit, #gutter { position: relative; z-index: 6; }
+.splitter::before, #gutter::before { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; right: -5px; }
+#hsplit::before { content: ""; position: absolute; left: 0; right: 0; top: -3px; bottom: -5px; }
+body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none !important; }
+body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none !important; }
+.splitter:focus-visible, #hsplit:focus-visible, #gutter:focus-visible { background: var(--spark); }
+#panel.will-collapse { opacity: .35; }
 #hsplit:hover { background: var(--spark); }
 #gutter { display: flex; min-width: 0; min-height: 0; background: var(--line); cursor: col-resize; touch-action: none; }
 #gutter:hover { background: var(--spark); }
@@ -50,6 +66,7 @@ textarea { resize: vertical; }
 #app.local.narrow > #center, #app.local.narrow > #hsplit { grid-column: 3; }
 #app.local.narrow > #gutter { grid-column: 3; grid-row: 3; gap: 8px; cursor: default; border-bottom: 1px solid var(--line); background: var(--surface); padding: 4px 8px; }
 #app.local.narrow #gutter .side-tab { display: block; padding: 3px 10px; font-size: 12px; }
+#app.local.narrow > #gutter::before { display: none; }
 #app.local.narrow > #localpanel, #app.local.narrow > #panel { grid-column: 3; grid-row: 4; }
 #app.local.narrow:not(.show-local) > #localpanel, #app.local.narrow.show-local > #panel { display: none; }
 .splitter { background: var(--line); cursor: col-resize; touch-action: none; }
@@ -58,8 +75,17 @@ textarea { resize: vertical; }
 #sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); padding: 8px 8px 0; gap: 8px; }
 .side-head { display: flex; align-items: center; gap: 8px; }
 .side-head strong { flex: 1; font-size: 14px; }
+.side-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-head { min-width: 0; }
 .side-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.side-actions button { flex: 1; padding: 4px 6px; }
+#rail { display: none; flex: 1; min-height: 0; flex-direction: column; align-items: center; gap: 6px; }
+#rail-servers { display: flex; flex-direction: column; align-items: center; gap: 6px; overflow-y: auto; scrollbar-width: none; min-height: 0; padding-bottom: 8px; }
+#app.side-collapsed > #sidebar { padding-inline: 0; }
+#app.side-collapsed > #sidebar > :not(#rail) { display: none; }
+#app.side-collapsed #rail { display: flex; }
+#rail-servers button { position: relative; font-weight: 600; font-size: 12px; }
+#rail-servers button::after { content: ""; position: absolute; right: 2px; top: 2px; width: 7px; height: 7px; border-radius: 50%; background: #5fd38a; }
+#rail-servers button.active { border-color: var(--spark); background: rgba(56,182,224,.24); }
 #tree { flex: 1; overflow: auto; margin: 0 -8px; padding-bottom: 8px; }
 .row { display: flex; align-items: center; gap: 6px; height: 28px; padding-right: 8px; cursor: pointer; }
 .row:hover { background: rgba(255,255,255,.05); }
@@ -102,7 +128,7 @@ textarea { resize: vertical; }
 #panel.dropping::after { content: "Drop to upload here"; }
 #panel.dropping::after, #localpanel.dropping::after { position: absolute; inset: 4px; border: 2px dashed var(--spark); border-radius: 10px; background: rgba(14,15,18,.85); display: flex; align-items: center; justify-content: center; font-size: 15px; pointer-events: none; z-index: 4; }
 .panel-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; }
-.panel-tools button { padding: 3px 8px; font-size: 12px; }
+.panel-tools button { font-size: 12px; }
 .crumbs { display: flex; align-items: center; overflow-x: auto; white-space: nowrap; padding: 0 6px; min-height: 26px; scrollbar-width: none; color: var(--muted); flex: none; }
 .crumbs button { background: transparent; border: 0; padding: 2px 5px; }
 .crumbs button:hover { color: var(--spark); }
@@ -122,7 +148,9 @@ textarea { resize: vertical; }
 .filelist:focus .file.cursor { box-shadow: inset 0 0 0 1px var(--spark); }
 .file .name { display: flex; gap: 6px; min-width: 0; align-items: center; }
 .file .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ficon { flex: none; font-size: 12px; width: 16px; text-align: center; }
+.ficon { flex: none; width: 16px; display: flex; justify-content: center; color: var(--muted); }
+.file.selected .ficon { color: var(--ink); }
+.row .kind-icon { display: flex; flex: none; color: var(--muted); }
 .file .size { text-align: right; color: var(--muted); white-space: nowrap; }
 .file .date { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 11px; }
 .file .mode { color: var(--muted); font: 10.5px "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; white-space: nowrap; }
@@ -137,13 +165,12 @@ textarea { resize: vertical; }
 .filecount { border-top: 1px solid var(--line); padding: 3px 8px; color: var(--muted); font-size: 11px; min-height: 22px; flex: none; }
 
 #localpanel .panel-tools { gap: 3px; padding-inline: 6px; }
-#localpanel .panel-tools button { padding-inline: 5px; }
 /* Both file lists need the height more than the finished transfers do. */
 body:has(#app.local) #transfers { max-height: 20vh; }
 #local-columns, #locallist .file { grid-template-columns: minmax(0, 1fr) 56px 76px; }
 .file.drop { background: rgba(56,182,224,.35); box-shadow: inset 0 0 0 1px var(--spark); }
 .side-title { align-self: center; margin-right: 2px; white-space: nowrap; }
-#local-drive { width: auto; max-width: 110px; padding: 2px 6px; font-size: 12px; }
+#local-drive { width: auto; max-width: 110px; height: 28px; padding: 2px 6px; font-size: 12px; }
 /* A short window keeps the room for the files. */
 @media (max-height: 660px) { #app.local .crumbs { display: none; } #app.local .panel-tools { padding-block: 3px; } #app.local .pathbox { margin-bottom: 3px; } }
 
@@ -238,3 +265,15 @@ dialog label.import-row > .target, dialog label.import-row > .tag { color: var(-
 .columns::-webkit-scrollbar-thumb { background: transparent; }
 
 #tree .kind { margin-left: auto; font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+#updatebar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 12px; background: var(--surface); border-bottom: 1px solid var(--spark); }
+#updatebar > span { flex: 1; min-width: 160px; }
+#updatebar button { padding: 2px 10px; font-size: 12px; }
+.notes { align-self: stretch; max-height: 45vh; user-select: text; font-family: inherit; }
+.about button:not(:first-child) { margin-top: 4px; }
+.about .check { margin-top: 2px; }
+.about .startup { align-self: stretch; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 12px; }
+.about .startup summary { cursor: pointer; color: var(--muted); }
+.about .startup table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.about .startup td { padding: 1px 0; color: var(--muted); }
+.about .startup td + td { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }

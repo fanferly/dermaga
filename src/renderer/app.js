@@ -51,13 +51,18 @@ App.save = async (patch) => {
 
   /* With This PC open, each toolbar has one button that sends its selection across. */
   let listsReady = false;
+  const setIcon = (button, name) => {
+    if (button.firstElementChild?.dataset.name !== name) button.firstElementChild.replaceWith(icon(name));
+  };
   App.syncTransfer = () => {
     if (!listsReady) return;
     const local = App.localMode();
     const download = $('[data-act=download]');
     const upload = $('[data-local=upload]');
     $('[data-act=upload]').hidden = local;
-    download.textContent = local ? '← Download' : 'Download';
+    setIcon(download, local ? 'arrow-left' : 'download');
+    download.classList.toggle('labelled', local);
+    $('.tool-label', download).hidden = !local;
     if (!local) {
       download.title = 'Download selected';
       download.disabled = !Files.ready();
@@ -347,6 +352,7 @@ App.save = async (patch) => {
     api.onNotice((message) => toast(message));
     App.info = await api.info();
     App.settings = App.info.settings;
+    for (const button of document.querySelectorAll('[data-icon]')) button.prepend(icon(button.dataset.icon));
     document.title = BRAND.name;
     $('#brand-name').textContent = BRAND.name;
     applyLayout();

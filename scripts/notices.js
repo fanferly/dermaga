@@ -46,6 +46,14 @@ function shipped() {
     .sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }
 
+/* Not a dependency of the app, but the icon shapes copied from it are (src/renderer/icons.js). */
+function copied() {
+  const dir = path.join(root, 'node_modules', 'lucide-static');
+  if (!fs.existsSync(path.join(dir, 'package.json'))) throw new Error('lucide-static is not installed. Run npm ci first.');
+  const meta = readJson(path.join(dir, 'package.json'));
+  return [{ dir, name: meta.name, version: meta.version, license: meta.license }];
+}
+
 function licenseTexts({ dir, name }) {
   const files = fs.readdirSync(dir).filter((f) => /^(licen[cs]e|copying|notice)(\..*)?$/i.test(f)).sort();
   if (!files.length) throw new Error(`No license file in ${name}`);
@@ -53,7 +61,7 @@ function licenseTexts({ dir, name }) {
 }
 
 function build() {
-  const list = shipped();
+  const list = [...shipped(), ...copied()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
   for (const p of list) {
     if (!COMPATIBLE.includes(p.license)) throw new Error(`Check the license of ${p.name}: ${p.license}`);
   }
@@ -62,7 +70,8 @@ function build() {
     'Third-party software in Dermaga',
     '',
     'Dermaga is licensed under GPL-3.0-or-later (see LICENSE). It includes the',
-    'packages below, each under its own license.',
+    'packages below, each under its own license. Of lucide-static only the shapes of',
+    'the icons in use are included.',
     '',
     'The app runs on Electron, which includes Chromium and Node.js. Their license',
     'files ship beside the program as LICENSE.electron.txt and LICENSES.chromium.html.',
@@ -76,7 +85,7 @@ function build() {
 if (require.main === module) {
   const text = build();
   fs.writeFileSync(path.join(root, 'THIRD_PARTY_NOTICES.txt'), text);
-  console.log(`THIRD_PARTY_NOTICES.txt: ${shipped().map((p) => `${p.name} (${p.license})`).join(', ')}`);
+  console.log(`THIRD_PARTY_NOTICES.txt: ${[...shipped(), ...copied()].map((p) => `${p.name} (${p.license})`).join(', ')}`);
 }
 
-module.exports = { shipped, build };
+module.exports = { shipped, copied, build };

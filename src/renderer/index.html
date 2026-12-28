@@ -14,13 +14,13 @@
       <header class="side-head">
         <img src="../../assets/icon.png" alt="" width="20" height="20">
         <strong id="brand-name"></strong>
-        <button id="btn-about" class="icon" title="About" aria-label="About">ⓘ</button>
+        <button id="btn-about" class="tool" data-icon="info" aria-label="About" title="About"></button>
       </header>
       <input id="search" type="search" placeholder="Search servers" aria-label="Search servers">
       <div class="side-actions">
-        <button id="btn-add" title="Add server (Ctrl+Shift+T)">+ Server</button>
-        <button id="btn-folder" title="New folder">+ Folder</button>
-        <button id="btn-import" title="Import or export connections">Import / Export</button>
+        <button id="btn-add" class="tool" data-icon="plus" aria-label="Add server" title="Add server (Ctrl+Shift+T)"></button>
+        <button id="btn-folder" class="tool" data-icon="folder-plus" aria-label="New server folder" title="New folder"></button>
+        <button id="btn-import" class="tool" data-icon="arrow-down-up" aria-label="Import or export" title="Import or export connections"></button>
       </div>
       <div id="tree" role="tree" aria-label="Servers"></div>
     </aside>
@@ -29,10 +29,10 @@
       <div id="tabbar">
         <div id="tabs" role="tablist"></div>
         <div class="tab-tools">
-          <button id="btn-smaller" class="icon" title="Smaller terminal text">A−</button>
-          <button id="btn-larger" class="icon" title="Larger terminal text">A+</button>
-          <button id="btn-find" title="Find in terminal (Ctrl+Shift+F)">Find</button>
-          <button id="btn-panel" title="Show or hide files (Ctrl+Shift+E)">Files</button>
+          <button id="btn-smaller" class="tool" data-icon="a-arrow-down" aria-label="Smaller terminal text" title="Smaller terminal text"></button>
+          <button id="btn-larger" class="tool" data-icon="a-arrow-up" aria-label="Larger terminal text" title="Larger terminal text"></button>
+          <button id="btn-find" class="tool" data-icon="search" aria-label="Find" title="Find in terminal (Ctrl+Shift+F)"></button>
+          <button id="btn-panel" class="tool" data-icon="panel-right" aria-label="Files" title="Show or hide files (Ctrl+Shift+E)"></button>
         </div>
       </div>
       <div id="findbar" hidden>
@@ -50,12 +50,12 @@
       <div class="panel-tools">
         <strong class="side-title">This PC</strong>
         <select id="local-drive" aria-label="Drive"></select>
-        <button id="local-places" title="Desktop, Documents and Downloads">Places ▾</button>
-        <button data-local="up" title="Up one folder (Backspace)">↑ Up</button>
-        <button data-local="refresh" title="Refresh (F5)">Refresh</button>
-        <button data-local="hidden" title="Show hidden files" aria-pressed="false">Hidden</button>
-        <button data-local="mkdir" title="New folder">New folder</button>
-        <button data-local="upload">Upload →</button>
+        <button id="local-places" class="tool" data-icon="bookmark" aria-label="Places" title="Places: Desktop, Documents and Downloads"></button>
+        <button data-local="up" class="tool" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
+        <button data-local="refresh" class="tool" data-icon="refresh-cw" aria-label="Refresh" title="Refresh (F5)"></button>
+        <button data-local="hidden" class="tool" data-icon="eye" aria-label="Hidden files" title="Show hidden files" aria-pressed="false"></button>
+        <button data-local="mkdir" class="tool" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
+        <button data-local="upload" class="tool labelled" data-icon="arrow-right" aria-label="Upload"><span class="tool-label">Upload</span></button>
       </div>
       <nav id="local-crumbs" class="crumbs" aria-label="Current folder on this PC"></nav>
       <input id="local-path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path on this PC">
@@ -76,16 +76,16 @@
     </div>
     <section id="panel" aria-label="Files">
       <div class="panel-tools">
-        <button data-act="up" title="Up one folder (Backspace)">↑ Up</button>
-        <button data-act="home" title="Home folder">Home</button>
-        <button data-act="refresh" title="Refresh (F5)">Refresh</button>
-        <button data-act="hidden" title="Show hidden files" aria-pressed="false">Hidden</button>
-        <button data-act="mkdir" title="New folder">New folder</button>
-        <button data-act="upload" title="Upload files or folders">Upload ▾</button>
-        <button data-act="download" title="Download selected">Download</button>
-        <button data-act="cd" title="Open this folder in the terminal">To terminal</button>
-        <button data-act="follow" title="Follow the folder of the terminal" aria-pressed="true">Follow</button>
-        <button data-act="local" title="Show this computer beside the server" aria-pressed="false">Local</button>
+        <button data-act="up" class="tool" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
+        <button data-act="home" class="tool" data-icon="house" aria-label="Home" title="Home folder"></button>
+        <button data-act="refresh" class="tool" data-icon="refresh-cw" aria-label="Refresh" title="Refresh (F5)"></button>
+        <button data-act="hidden" class="tool" data-icon="eye" aria-label="Hidden files" title="Show hidden files" aria-pressed="false"></button>
+        <button data-act="mkdir" class="tool" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
+        <button data-act="upload" class="tool" data-icon="upload" aria-label="Upload" title="Upload files or folders"></button>
+        <button data-act="download" class="tool" data-icon="download" aria-label="Download" title="Download selected"><span class="tool-label" hidden>Download</span></button>
+        <button data-act="cd" class="tool" data-icon="square-terminal" aria-label="To terminal" title="Open this folder in the terminal"></button>
+        <button data-act="follow" class="tool" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
+        <button data-act="local" class="tool" data-icon="columns-2" aria-label="Local" title="Show this computer beside the server" aria-pressed="false"></button>
       </div>
       <nav id="crumbs" class="crumbs" aria-label="Current folder"></nav>
       <input id="path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path">
@@ -120,6 +120,7 @@
   <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script src="../../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
   <script src="brand.js"></script>
+  <script src="icons.js"></script>
   <script src="util.js"></script>
   <script src="sidebar.js"></script>
   <script src="tabs.js"></script>

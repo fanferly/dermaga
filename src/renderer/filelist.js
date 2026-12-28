@@ -57,7 +57,7 @@ function createFileList(o) {
     const rows = [];
     for (let i = first; i < last; i++) {
       const e = s.view[i];
-      const icon = e.broken ? '⚠' : isDirEntry(e) ? '📁' : '📄';
+      const shape = e.broken ? 'triangle-alert' : `${isDirEntry(e) ? 'folder' : 'file'}${e.type === 'link' ? '-symlink' : ''}`;
       const kind = e.type === 'link' ? (e.broken ? ' (broken link)' : ' (link)') : '';
       const row = el('div', {
         class: `file${s.selected.has(e.name) ? ' selected' : ''}${i === s.cursor ? ' cursor' : ''}`,
@@ -67,7 +67,7 @@ function createFileList(o) {
         draggable: 'true',
         title: e.name + kind,
       },
-      el('span', { class: 'name' }, el('span', { class: 'ficon', text: icon }), el('span', { class: 'label', text: e.name + (e.type === 'link' ? ' ↪' : '') })),
+      el('span', { class: 'name' }, el('span', { class: 'ficon' }, icon(shape, 14)), el('span', { class: 'label', text: e.name + (e.type === 'link' ? ' ↪' : '') })),
       o.cells.map((c) => el('span', { class: c.cls, text: c.text(e) })));
       row.style.top = `${i * ROW}px`;
       rows.push(row);
