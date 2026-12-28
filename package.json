@@ -1,0 +1,76 @@
+{
+  "name": "lumiera-dermaga",
+  "productName": "Dermaga",
+  "version": "0.3.1",
+  "description": "SSH terminal and SFTP file manager in one window",
+  "author": "Lumiera",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/fanferly/dermaga#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fanferly/dermaga.git"
+  },
+  "bugs": {
+    "url": "https://github.com/fanferly/dermaga/issues"
+  },
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/core.test.js",
+    "test:windows": "node test/windows.smoke.js",
+    "notices": "node scripts/notices.js",
+    "test:ui": "xvfb-run -a -s \"-screen 0 2200x1300x24\" node test/ui.test.js",
+    "dist": "node scripts/notices.js && node scripts/dist.js"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/xterm": "^6.0.0",
+    "ssh2": "^2.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "build": {
+    "appId": "com.lumiera.dermaga",
+    "productName": "Dermaga",
+    "copyright": "Copyright (C) 2026 Lumiera (fanferly)",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/icon.png",
+      "package.json",
+      "!**/node_modules/*/{test,tests,__tests__,examples,example,typings}/**",
+      "!**/*.{map,ts,gyp,cc,h}",
+      "!**/node_modules/{cpu-features,nan,buildcheck}/**",
+      "!**/*.node"
+    ],
+    "extraFiles": [
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.txt"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Dermaga-${version}-win-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Dermaga-Setup-${version}.${ext}",
+      "differentialPackage": false
+    },
+    "publish": null
+  }
+}

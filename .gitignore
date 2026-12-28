@@ -1,0 +1,7 @@
+node_modules/
+dist/
+test/shots/
+*.log
+.env
+# Private design notes
+RANCANGAN.md

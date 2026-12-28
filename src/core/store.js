@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lumiera (fanferly)
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/* A damaged file is copied aside and reported, never silently overwritten. */
+function readJson(file, fallback, isValid, notify) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return fallback;
+    throw e;
+  }
+  try {
+    const value = JSON.parse(text.replace(/^\uFEFF/, ''));
+    if (!isValid(value)) throw new Error('unexpected structure');
+    return value;
+  } catch {
+    const backup = `${file}.broken-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    fs.copyFileSync(file, backup);
+    if (notify) notify(`${path.basename(file)} was damaged and could not be read. A copy was saved as ${path.basename(backup)} and the app started with an empty one.`);
+    return fallback;
+  }
+}
+
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try {
+    fs.writeFileSync(fd, JSON.stringify(value, null, 2));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, file);
+}
+
+const newId = () => crypto.randomBytes(9).toString('base64url');
+
+function text(v, max, label, required) {
+  if (v === undefined || v === null) v = '';
+  if (typeof v !== 'string') throw new Error(`${label} must be text`);
+  v = v.trim();
+  if (required && !v) throw new Error(`${label} is required`);
+  if (v.length > max) throw new Error(`${label} is too long`);
+  return v;
+}
+
+/* A distribution name goes to wsl.exe as one argument; it must never look like an option. */
+const isDistroName = (v) => typeof v === 'string' && v.length <= 100 && /^[\p{L}\p{N}_](?:[\p{L}\p{N} ._()+-]*[\p{L}\p{N}._()+-])?$/u.test(v);
+/* Also used as a pattern by sshd (AllowUsers), so no wildcards. */
+const isWslUser = (v) => typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_.-]{0,31}\$?$/.test(v);
+
+function cleanWsl(input) {
+  const distro = text(input.distro, 100, 'Distribution', true);
+  if (!isDistroName(distro)) throw new Error('Distribution name is not valid');
+  const username = text(input.username, 33, 'User name');
+  if (username && !isWslUser(username)) throw new Error('User name is not valid');
+  return {
+    kind: 'wsl',
+    distro,
+    name: text(input.name, 200, 'Name') || distro,
+    folderId: typeof input.folderId === 'string' && input.folderId ? input.folderId : null,
+    username,
+    startDir: text(input.startDir, 2000, 'Start folder'),
+    note: text(input.note, 2000, 'Note'),
+  };
+}
+
+function cleanServer(input) {
+  if (!isObject(input)) throw new Error('Invalid server');
+  if (input.kind === 'wsl') return cleanWsl(input);
+  if (input.kind !== undefined && input.kind !== 'ssh') throw new Error('Unknown connection type');
+  const host = text(input.host, 255, 'Host', true);
+  if (/[\s\x00-\x1f]/.test(host) || host.startsWith('-')) throw new Error('Host is not valid');
+  const port = Number(input.port === undefined || input.port === '' ? 22 : input.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Port must be between 1 and 65535');
+  const username = text(input.username, 200, 'User name');
+  if (/[\x00-\x1f]/.test(username)) throw new Error('User name is not valid');
+  const auth = input.auth === undefined ? 'password' : input.auth;
+  if (!['password', 'key', 'ask'].includes(auth)) throw new Error('Unknown authentication type');
+  const keyPath = text(input.keyPath, 1000, 'Key file');
+  if (auth === 'key' && !keyPath) throw new Error('Key file is required');
+  return {
+    name: text(input.name, 200, 'Name') || host,
+    folderId: typeof input.folderId === 'string' && input.folderId ? input.folderId : null,
+    host,
+    port,
+    username,
+    auth,
+    keyPath,
+    startDir: text(input.startDir, 2000, 'Start folder'),
+    legacyAlgorithms: input.legacyAlgorithms === true,
+    note: text(input.note, 2000, 'Note'),
+  };
+}
+
+const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 240, panelWidth: 380, panelOpen: true, showHidden: false, followTerminal: true, lastDownloadDir: '',
+  localOpen: false, localShowHidden: false, localSplit: 0.5, termHeight: 260, lastLocalDir: '', localDirs: {}, editor: 'auto', editorPath: '' };
+
+function createStore(dir, notify) {
+  const serversFile = path.join(dir, 'servers.json');
+  const settingsFile = path.join(dir, 'settings.json');
+  const data = readJson(serversFile, { version: 1, folders: [], servers: [] },
+    (v) => isObject(v) && Array.isArray(v.folders) && Array.isArray(v.servers) && v.folders.every(isObject) && v.servers.every(isObject), notify);
+  const settings = { ...DEFAULT_SETTINGS, ...readJson(settingsFile, {}, isObject, notify) };
+  const save = () => writeJson(serversFile, data);
+  const folderExists = (id) => data.folders.some((f) => f.id === id);
+  const getServer = (id) => data.servers.find((s) => s.id === id);
+  /* Finds or creates the folder at a path of names; returns its id. */
+  const folderAt = (names) => {
+    let parentId = null;
+    for (const name of names) {
+      const label = String(name).trim().slice(0, 100) || 'Folder';
+      let f = data.folders.find((x) => x.name === label && (x.parentId || null) === parentId);
+      if (!f) { f = { id: newId(), name: label, parentId }; data.folders.push(f); }
+      parentId = f.id;
+    }
+    return parentId;
+  };
+
+  return {
+    list: () => structuredClone({ folders: data.folders, servers: data.servers }),
+    getServer: (id) => { const s = getServer(id); return s ? { ...s } : null; },
+    saveServer(input) {
+      const clean = cleanServer(input);
+      if (clean.folderId && !folderExists(clean.folderId)) clean.folderId = null;
+      let server = input.id ? getServer(input.id) : null;
+      if (input.id && !server) throw new Error('Server not found');
+      if (server && server.kind !== clean.kind) throw new Error('The connection type cannot be changed');
+      if (server) Object.assign(server, clean);
+      else { server = { id: newId(), ...clean }; data.servers.push(server); }
+      save();
+      return { ...server };
+    },
+    removeServer(id) {
+      data.servers = data.servers.filter((s) => s.id !== id);
+      save();
+    },
+    saveFolder({ id, name, parentId }) {
+      const clean = text(name, 100, 'Folder name', true);
+      if (id) {
+        const f = data.folders.find((x) => x.id === id);
+        if (!f) throw new Error('Folder not found');
+        f.name = clean;
+        save();
+        return { ...f };
+      }
+      const f = { id: newId(), name: clean, parentId: parentId && folderExists(parentId) ? parentId : null };
+      data.folders.push(f);
+      save();
+      return { ...f };
+    },
+    /* Contents move up one level, so removing a folder never removes servers. */
+    removeFolder(id) {
+      const f = data.folders.find((x) => x.id === id);
+      if (!f) return;
+      const parent = f.parentId || null;
+      data.folders = data.folders.filter((x) => x.id !== id);
+      for (const x of data.folders) if (x.parentId === id) x.parentId = parent;
+      for (const s of data.servers) if (s.folderId === id) s.folderId = parent;
+      save();
+    },
+    ensureFolder(names) {
+      const id = folderAt(names);
+      save();
+      return id;
+    },
+    /* items: [{folderPath:[names], ...server fields}] */
+    importServers(items, onAdded) {
+      const added = [];
+      for (const item of items) {
+        let clean;
+        try { clean = cleanServer(item); } catch { continue; }
+        const server = { id: newId(), ...clean, folderId: folderAt(item.folderPath || []) };
+        data.servers.push(server);
+        added.push(server.id);
+      }
+      save();
+      if (onAdded) {
+        let next = 0;
+        for (const item of items) {
+          try { cleanServer(item); } catch { continue; }
+          onAdded(item, added[next++]);
+        }
+      }
+      return added;
+    },
+    settings: () => ({ ...settings }),
+    setSettings(patch) {
+      const num = (k, min, max) => {
+        if (Number.isFinite(patch[k])) settings[k] = Math.min(max, Math.max(min, Math.round(patch[k])));
+      };
+      num('fontSize', 9, 28);
+      num('sidebarWidth', 160, 480);
+      num('panelWidth', 280, 900);
+      num('termHeight', 0, 4000);
+      if (Number.isFinite(patch.localSplit)) settings.localSplit = Math.min(0.75, Math.max(0.25, patch.localSplit));
+      for (const k of ['panelOpen', 'showHidden', 'followTerminal', 'localOpen', 'localShowHidden']) if (typeof patch[k] === 'boolean') settings[k] = patch[k];
+      for (const k of ['lastDownloadDir', 'lastLocalDir', 'editorPath']) if (typeof patch[k] === 'string') settings[k] = patch[k];
+      if (['auto', 'notepad++', 'notepad', 'custom'].includes(patch.editor)) settings.editor = patch.editor;
+      if (isObject(patch.localDirs)) settings.localDirs = { ...patch.localDirs };
+      writeJson(settingsFile, settings);
+      return { ...settings };
+    },
+  };
+}
+
+module.exports = { readJson, writeJson, createStore, cleanServer, isObject, newId, isDistroName, isWslUser };

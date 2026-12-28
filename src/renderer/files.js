@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lumiera (fanferly)
+'use strict';
+const Files = (() => {
+  const FOLLOW_DELAY = 300;
+  let tab = null;
+  let list = null;
+
+  const state = (t) => (t.files ||= newListState({ epoch: 0, termDir: undefined, followNote: '' }));
+  const join = (dir, name) => (dir.endsWith('/') ? dir + name : `${dir}/${name}`);
+  const parent = (dir) => dir.slice(0, dir.lastIndexOf('/')) || '/';
+  const isDir = isDirEntry;
+  const visible = () => App.settings.panelOpen;
+
+  function show(next) {
+    if (tab?.files) tab.files.scroll = $('#filelist').scrollTop;
+    tab = next;
+    /* The hidden-files setting may have changed while another tab was in front. */
+    if (tab?.files?.loaded) list.arrange(tab.files);
+    render();
+    if (tab) $('#filelist').scrollTop = state(tab).scroll;
+    ensureLoaded();
+  }
+
+  function ensureLoaded() {
+    if (!tab || !visible() || tab.status !== 'connected') return;
+    const s = state(tab);
+    if (!s.loading && !s.loaded && !s.error) load(tab, s.path);
+  }
+
+  function onStatus(t) {
+    const s = state(t);
+    s.epoch++;
+    s.termDir = undefined;
+    s.followNote = '';
+    clearTimeout(s.followTimer);
+    if (t.status === 'connected') { s.loaded = false; s.error = ''; s.loading = false; prime(t); }
+    if (t.status === 'closed' || t.status === 'error') { s.request++; s.loading = false; }
+    if (t === tab) { render(); ensureLoaded(); }
+  }
+
+  /* The first reading of a connection is only remembered; the panel stays where it is. */
+  function prime(t, tries = 3) {
+    const s = state(t);
+    const { epoch } = s;
+    setTimeout(async () => {
+      if (epoch !== s.epoch || s.termDir !== undefined || s.followNote || !App.settings.followTerminal) return;
+      const result = await api.terminalCwd(t.id).catch(() => null);
+      if (!result || epoch !== s.epoch) return;
+      if (!result.supported) unavailable(t, result.reason);
+      else if (result.path) s.termDir ??= result.path;
+      else if (tries > 1) prime(t, tries - 1);
+    }, FOLLOW_DELAY);
+  }
+
+  function unavailable(t, reason) {
+    state(t).followNote = reason;
+    if (t === tab) renderFollow();
+  }
+
+  const canFollow = (t) => App.settings.followTerminal && t === tab && visible() && t.status === 'connected' &&
+    !state(t).followNote && t.term.buffer.active.type !== 'alternate';
+
+  /* Enter was sent to the terminal; give the command a moment, then look where the shell is. */
+  function terminalEnter(t) {
+    if (!canFollow(t)) return;
+    const s = state(t);
+    clearTimeout(s.followTimer);
+    s.followTimer = setTimeout(() => readTerminal(t), FOLLOW_DELAY);
+  }
+
+  async function readTerminal(t) {
+    if (!canFollow(t)) return;
+    const s = state(t);
+    const { epoch } = s;
+    const result = await api.terminalCwd(t.id).catch(() => null);
+    if (!result || epoch !== s.epoch) return;
+    if (!result.supported) return unavailable(t, result.reason);
+    if (!result.path) return;
+    if (s.termDir === undefined) { s.termDir = result.path; return; }
+    /* Only a change in the terminal moves the panel, so browsing by hand is left alone. */
+    if (result.path === s.termDir || !canFollow(t) || document.querySelector('dialog') || s.loading || !s.loaded) return;
+    s.termDir = result.path;
+    if (result.path !== s.path) load(t, result.path, false, true);
+  }
+
+  async function load(t, path, keepSelection, quiet) {
+    const s = state(t);
+    const request = ++s.request;
+    s.loading = true;
+    s.error = '';
+    if (t === tab) list.renderMessage();
+    try {
+      const result = await api.listFiles(t.id, path);
+      if (request !== s.request) return;
+      const same = result.path === s.path;
+      s.path = result.path;
+      s.entries = result.entries;
+      s.loaded = true;
+      if (!same || !keepSelection) { s.selected.clear(); s.cursor = 0; s.anchor = 0; }
+      list.arrange(s);
+      if (t === tab) {
+        render();
+        if (!same) $('#filelist').scrollTop = 0;
+      }
+    } catch (e) {
+      if (request !== s.request) return;
+      /* Keep the listing when a typed or clicked folder cannot be opened. */
+      if (s.loaded) { if (!quiet) toast(e.message); }
+      else s.error = e.message;
+      if (t === tab) render();
+    } finally {
+      if (request === s.request) { s.loading = false; if (t === tab) list.renderMessage(); }
+    }
+  }
+
+  const refresh = () => { if (tab && tab.status === 'connected') { const s = state(tab); load(tab, s.path, true); } };
+  const go = (path) => { if (tab && tab.status === 'connected') load(tab, path); };
+
+  function permissions(e) {
+    const type = e.type === 'dir' ? 'd' : e.type === 'link' ? 'l' : '-';
+    let out = '';
+    for (let shift = 6; shift >= 0; shift -= 3) {
+      const bits = (e.mode >> shift) & 7;
+      const special = e.mode & (shift === 6 ? 0o4000 : shift === 3 ? 0o2000 : 0o1000);
+      const x = special ? (shift === 0 ? (bits & 1 ? 't' : 'T') : (bits & 1 ? 's' : 'S')) : (bits & 1 ? 'x' : '-');
+      out += (bits & 4 ? 'r' : '-') + (bits & 2 ? 'w' : '-') + x;
+    }
+    return type + out;
+  }
+
+  function render() {
+    const ready = tab && state(tab).loaded;
+    const s = tab ? state(tab) : null;
+    $('#path').value = ready ? s.path : '';
+    $('#path').disabled = !tab || tab.status !== 'connected';
+    for (const b of document.querySelectorAll('#panel .panel-tools button')) {
+      const act = b.dataset.act;
+      b.disabled = act !== 'hidden' && act !== 'follow' && act !== 'local' && (!tab || tab.status !== 'connected' || (!ready && act !== 'refresh' && act !== 'home'));
+    }
+    $('[data-act=hidden]').setAttribute('aria-pressed', String(!!App.settings.showHidden));
+    renderFollow();
+    renderPath(ready ? s.path : null);
+    list.render();
+  }
+
+  function renderPath(path) {
+    const parts = path ? path.split('/').filter(Boolean) : [];
+    renderCrumbs($('#crumbs'), path ? [{ label: '/', path: '/' }, ...parts.map((label, i) => ({ label, path: `/${parts.slice(0, i + 1).join('/')}` }))] : [], go);
+  }
+
+  function renderFollow() {
+    const button = $('[data-act=follow]');
+    const note = tab ? state(tab).followNote : '';
+    button.setAttribute('aria-pressed', String(!!App.settings.followTerminal));
+    button.title = note ? `Cannot follow the terminal here: ${note}` : 'Follow the folder of the terminal';
+  }
+
+  function status() {
+    const s = tab ? state(tab) : null;
+    if (!tab) return { text: 'Open a session to browse its files.' };
+    if (s.error) return { text: `⚠ ${s.error}`, error: true };
+    if (s.loading) return { text: 'Loading…' };
+    if (tab.status !== 'connected') return { text: tab.status === 'connecting' ? 'Connecting…' : 'Not connected.' };
+    return null;
+  }
+
+  function openEntry(e) {
+    if (isDir(e)) go(join(state(tab).path, e.name));
+    else edit(e, 'default');
+  }
+
+  /* ---------- editing, duplicate, move ---------- */
+  const editing = new Set();
+  async function edit(entry, choice) {
+    if (!tab || tab.status !== 'connected' || isDir(entry)) return;
+    const t = tab;
+    const dir = state(t).path;
+    const key = `${t.id}:${join(dir, entry.name)}`;
+    if (editing.has(key)) return;
+    editing.add(key);
+    await guard(api.editFile(t.id, dir, entry.name, choice));
+    editing.delete(key);
+  }
+
+  /* Where the copy goes: a full path for one item, a folder for several. */
+  async function askPath(title, label, value, okLabel, selectName) {
+    const input = el('input', { type: 'text', value, spellcheck: 'false' });
+    const opened = modal({
+      title,
+      wide: true,
+      body: [el('label', {}, el('span', { text: label }), input)],
+      cancelValue: false,
+      submit: () => (input.value.startsWith('/') ? null : 'Enter a full path, starting with /.'),
+      buttons: [{ label: 'Cancel', value: false }, { label: okLabel, value: true, primary: true }],
+    });
+    if (selectName) input.setSelectionRange(value.lastIndexOf('/') + 1, value.length);
+    return (await opened.promise) ? input.value : null;
+  }
+
+  function copySuggestion(dir, e) {
+    const dot = isDir(e) ? -1 : e.name.lastIndexOf('.');
+    const [stem, ext] = dot > 0 ? [e.name.slice(0, dot), e.name.slice(dot)] : [e.name, ''];
+    return join(dir, `${stem} - copy${ext}`);
+  }
+
+  function report(verb, result) {
+    const lines = [];
+    if (result.cancelled) {
+      lines.push(el('p', { text: `${verb} was cancelled. ${result.done} of ${result.total} item${result.total === 1 ? ' was' : 's were'} finished.` }));
+      if (result.partial) lines.push(el('p', { text: 'A copy may be incomplete. Check this and delete it if you do not need it:' }), el('p', { class: 'hint', text: result.partial }));
+      if (result.stillRunning) lines.push(el('p', { text: 'The server did not confirm the stop; the command may still be running.' }));
+    }
+    if (result.failed.length) {
+      lines.push(el('p', { text: `${result.failed.length} item${result.failed.length === 1 ? '' : 's'} could not be done:` }),
+        el('ul', { class: 'names' }, result.failed.map((f) => el('li', { text: `${f.name}: ${f.error}` }))));
+    }
+    if (result.warnings.length) lines.push(el('p', { text: 'The server also reported:' }), el('ul', { class: 'names' }, result.warnings.map((w) => el('li', { text: w }))));
+    if (!lines.length) return;
+    modal({
+      title: result.failed.length ? `${verb} finished with problems` : result.cancelled ? `${verb} cancelled` : `${verb} finished`,
+      wide: true,
+      body: lines,
+      cancelValue: true,
+      buttons: [{ label: 'Close', value: true, primary: true }],
+    });
+  }
+
+  async function serverOperation(t, dir, verb, promise) {
+    const result = await promise.catch((e) => { toast(e.message); return null; });
+    if (t.files.path === dir && t.status === 'connected') load(t, dir, true);
+    if (result) report(verb, result);
+  }
+
+  async function duplicate(items) {
+    const t = tab;
+    const dir = state(t).path;
+    const one = items.length === 1;
+    const dest = await askPath(one ? `Duplicate ${items[0].name}` : `Duplicate ${items.length} items`,
+      one ? 'New path on the server' : 'Folder on the server to copy into', one ? copySuggestion(dir, items[0]) : dir, 'Duplicate', one);
+    if (dest) await serverOperation(t, dir, 'Duplicate', api.duplicateFiles(t.id, dir, items.map((e) => e.name), dest));
+  }
+
+  async function moveTo(items) {
+    const t = tab;
+    const dir = state(t).path;
+    const what = items.length === 1 ? items[0].name : `${items.length} items`;
+    const dest = await askPath(`Move ${what}`, 'Folder on the server to move into', dir, 'Move');
+    if (dest) await serverOperation(t, dir, 'Move', api.moveFiles(t.id, dir, items.map((e) => e.name), dest));
+  }
+
+  /* Dragging onto a folder of this panel. */
+  async function moveDropped(t, dir, names, folder) {
+    const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`;
+    const ok = await confirmBox(`Move ${what}?`, [el('p', { text: 'Into the folder:' }), el('p', { class: 'hint', text: folder })], 'Move');
+    if (ok) await serverOperation(t, dir, 'Move', api.moveFiles(t.id, dir, names, folder));
+  }
+
+  /* The two panels. */
+  function uploadFrom(localDir, names, remoteDir) {
+    if (!tab || tab.status !== 'connected' || !tab.files?.loaded) return toast('Connect to a server first.', 'info');
+    if (!names.length) return toast('Select the files or folders to upload first.', 'info');
+    return guard(api.uploadLocal(tab.id, remoteDir || tab.files.path, localDir, names));
+  }
+  function downloadTo(localDir, names) {
+    if (!tab || tab.status !== 'connected' || !tab.files?.loaded) return toast('Connect to a server first.', 'info');
+    const chosen = names || list.selection().map((e) => e.name);
+    if (!chosen.length) return toast('Select the files or folders to download first.', 'info');
+    if (!localDir) return toast('Open a folder on this computer first.', 'info');
+    return guard(api.downloadLocal(tab.id, tab.files.path, chosen, localDir));
+  }
+
+  async function act(action, anchor) {
+    if (action === 'hidden') {
+      await App.save({ showHidden: !App.settings.showHidden });
+      if (tab?.files) list.arrange(tab.files);
+      return render();
+    }
+    if (action === 'local') return App.toggleLocal();
+    if (action === 'follow') {
+      await App.save({ followTerminal: !App.settings.followTerminal });
+      if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.status === 'connected') prime(t);
+      return render();
+    }
+    if (!tab || tab.status !== 'connected') return undefined;
+    const t = tab;
+    const s = state(t);
+    const dir = s.path;
+    const items = list.selection();
+    const names = items.map((e) => e.name);
+    const after = (promise) => guard(promise).then(() => { if (state(t).path === dir) load(t, dir, true); });
+    switch (action) {
+      case 'up': return go(parent(dir));
+      case 'home': return go('.');
+      case 'refresh': s.error = ''; return load(t, s.path, true);
+      case 'mkdir': {
+        const name = await askText('New folder', 'Folder name', '', 'Create');
+        return name ? after(api.makeFolder(t.id, dir, name)) : undefined;
+      }
+      case 'upload': {
+        const box = anchor.getBoundingClientRect();
+        return popupMenu(box.left, box.bottom + 4, uploadItems());
+      }
+      case 'download': return names.length ? guard(api.download(t.id, dir, names)) : toast('Select the files or folders to download first.', 'info');
+      case 'cd': {
+        const target = items.length === 1 && isDir(items[0]) && anchor === 'menu' ? join(dir, items[0].name) : dir;
+        return guard(api.cd(t.id, target).then(() => { t.term.focus(); terminalEnter(t); }));
+      }
+      case 'copy': return api.writeClipboard(names.length ? names.map((n) => join(dir, n)).join('\n') : dir);
+      case 'rename': {
+        if (items.length !== 1) return undefined;
+        const name = await askText('Rename', 'New name', items[0].name, 'Rename');
+        return name && name !== items[0].name ? after(api.renameFile(t.id, dir, items[0].name, name)) : undefined;
+      }
+      case 'delete': {
+        if (!names.length) return undefined;
+        const shown = names.slice(0, 10);
+        const body = [
+          el('p', { text: items.some((e) => e.type === 'dir') ? 'Folders are deleted with everything inside them. This cannot be undone.' : 'This cannot be undone.' }),
+          el('ul', { class: 'names' }, shown.map((n) => el('li', { text: n })), names.length > shown.length ? el('li', { text: `… and ${names.length - shown.length} more` }) : null),
+        ];
+        const ok = await confirmBox(`Delete ${names.length} item${names.length === 1 ? '' : 's'} from the server?`, body, 'Delete', true);
+        return ok ? after(api.deleteFiles(t.id, dir, names)) : undefined;
+      }
+      case 'edit': return items.length === 1 ? edit(items[0], 'default') : undefined;
+      case 'duplicate': return names.length ? duplicate(items) : undefined;
+      case 'move': return names.length ? moveTo(items) : undefined;
+      case 'chmod': return names.length ? permissionsDialog(items).then((mode) => (mode === null ? undefined : after(api.chmodFiles(t.id, dir, names, mode)))) : undefined;
+      default: return undefined;
+    }
+  }
+
+  async function permissionsDialog(items) {
+    let mode = items[0].mode & 0o7777;
+    const octal = el('input', { type: 'text', value: mode.toString(8).padStart(3, '0'), maxlength: '4', spellcheck: 'false' });
+    const boxes = [];
+    const rows = ['Owner', 'Group', 'Others'].map((who, i) => {
+      const cells = ['Read', 'Write', 'Execute'].map((what, j) => {
+        const bit = 1 << ((2 - i) * 3 + (2 - j));
+        const box = el('input', { type: 'checkbox', checked: !!(mode & bit), 'aria-label': `${who} ${what}` });
+        box.addEventListener('change', () => {
+          mode = box.checked ? mode | bit : mode & ~bit;
+          octal.value = mode.toString(8).padStart(3, '0');
+        });
+        boxes.push([box, bit]);
+        return el('label', { class: 'check' }, box, el('span', { text: what }));
+      });
+      return el('div', { class: 'perm-row' }, el('strong', { text: who }), cells);
+    });
+    octal.addEventListener('input', () => {
+      if (!/^[0-7]{3,4}$/.test(octal.value)) return;
+      mode = parseInt(octal.value, 8);
+      for (const [box, bit] of boxes) box.checked = !!(mode & bit);
+    });
+    const ok = await modal({
+      title: items.length === 1 ? `Permissions of ${items[0].name}` : `Permissions of ${items.length} items`,
+      body: [...rows, el('label', {}, el('span', { text: 'Octal value' }), octal)],
+      cancelValue: false,
+      submit: () => (/^[0-7]{3,4}$/.test(octal.value) ? null : 'Enter 3 or 4 digits from 0 to 7.'),
+      buttons: [{ label: 'Cancel', value: false }, { label: 'Apply', value: true, primary: true }],
+    }).promise;
+    return ok ? parseInt(octal.value, 8) : null;
+  }
+
+  const uploadItems = () => {
+    const id = tab.id;
+    const dir = tab.files.path;
+    return [
+      { label: 'Upload files…', run: () => guard(api.uploadDialog(id, dir, 'files')) },
+      { label: 'Upload folders…', run: () => guard(api.uploadDialog(id, dir, 'folder')) },
+    ];
+  };
+
+  function menu(x, y, items) {
+    if (tab?.status !== 'connected') return;
+    const s = state(tab);
+    const one = items.length === 1 && !isDir(items[0]);
+    popupMenu(x, y, items.length ? [
+      { label: 'Open', disabled: items.length !== 1 || !isDir(items[0]), run: () => openEntry(items[0]) },
+      { label: 'Edit', key: 'F4', disabled: !one, run: () => edit(items[0], 'default') },
+      { label: 'Edit with ▸', disabled: !one, run: () => Editing.editWith(x, y, (choice) => edit(items[0], choice)) },
+      null,
+      ...(App.localMode() ? [{ label: 'Download to This PC', run: () => downloadTo(Local.currentPath()) }] : []),
+      { label: 'Download…', run: () => act('download') },
+      ...(App.localMode() ? uploadItems() : []),
+      { label: 'Duplicate…', key: 'Shift+F5', run: () => act('duplicate') },
+      { label: 'Move to…', key: 'Shift+F6', run: () => act('move') },
+      { label: 'Rename…', key: 'F2', disabled: items.length !== 1, run: () => act('rename') },
+      { label: 'Delete…', key: 'Del', danger: true, run: () => act('delete') },
+      { label: 'Permissions…', run: () => act('chmod') },
+      null,
+      { label: 'Copy path', run: () => act('copy') },
+      { label: 'Open in terminal', run: () => act('cd', 'menu') },
+    ] : [
+      { label: 'New folder…', run: () => act('mkdir') },
+      ...uploadItems(),
+      { label: 'Refresh', key: 'F5', run: () => act('refresh') },
+      null,
+      { label: 'Copy path', run: () => act('copy') },
+      { label: 'Open in terminal', run: () => act('cd') },
+      { label: 'Set default editor…', run: Editing.defaultEditor },
+    ]);
+  }
+
+  function key(e) {
+    const action = e.shiftKey ? { F5: 'duplicate', F6: 'move' }[e.key] : { F2: 'rename', F4: 'edit', Delete: 'delete', F5: 'refresh', Backspace: 'up' }[e.key];
+    /* Alt+F4 closes the window; it must not open an editor on the way. */
+    if (action === 'edit' && (e.altKey || e.ctrlKey)) return false;
+    if (action) act(action);
+    return !!action;
+  }
+
+  function init() {
+    const panel = $('#panel');
+    list = createFileList({
+      root: panel,
+      list: $('#filelist'),
+      space: $('#filespace'),
+      columns: $('#columns'),
+      message: $('#panel-message'),
+      count: $('#filecount'),
+      state: () => tab?.files,
+      hidden: (e) => e.name.startsWith('.'),
+      showHidden: () => App.settings.showHidden,
+      status,
+      showAll: () => act('hidden'),
+      changed: () => App.syncTransfer(),
+      cells: [
+        { cls: 'size', text: (e) => (isDir(e) ? '' : formatSize(e.size)) },
+        { cls: 'date', text: (e) => formatDate(e.mtime) },
+        { cls: 'mode', text: permissions },
+      ],
+      open: openEntry,
+      menu,
+      key,
+      dragData: (items) => (tab?.status === 'connected' ? { side: 'remote', tabId: tab.id, dir: tab.files.path, names: items.map((e) => e.name) } : null),
+    });
+    for (const b of document.querySelectorAll('#panel .panel-tools button')) b.addEventListener('click', () => {
+      /* Beside This PC the other folder is already chosen. */
+      if (b.dataset.act === 'download' && App.localMode()) downloadTo(Local.currentPath());
+      else act(b.dataset.act, b);
+    });
+    $('#path').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.value) go(e.target.value);
+      if (e.key === 'Escape') e.target.value = tab?.files?.path || '';
+    });
+
+    const ready = () => tab?.status === 'connected' && !!tab.files?.loaded;
+    /* The folder row under the pointer, when it is one the drag can go into. */
+    const folderAt = (e) => {
+      const i = list.rowIndex(e);
+      const entry = i >= 0 ? tab.files.view[i] : null;
+      if (!entry || !isDir(entry)) return null;
+      if (Drag.data?.side === 'remote' && (Drag.data.dir !== tab.files.path || Drag.data.names.includes(entry.name))) return null;
+      return { row: e.target.closest('.file'), path: join(tab.files.path, entry.name) };
+    };
+    const clear = () => {
+      panel.classList.remove('dropping');
+      for (const row of panel.querySelectorAll('.file.drop')) row.classList.remove('drop');
+    };
+    const isFileDrag = (e) => e.dataTransfer?.types.includes('Files');
+    const internal = (e) => (e.dataTransfer?.types.includes(Drag.type) ? Drag.data : null);
+    panel.addEventListener('dragover', (e) => {
+      const data = internal(e);
+      if (!isFileDrag(e) && !data) return;
+      e.preventDefault();
+      clear();
+      let effect = 'none';
+      if (ready() && data?.side === 'local') {
+        effect = 'copy';
+        const folder = folderAt(e);
+        if (folder) folder.row.classList.add('drop'); else panel.classList.add('dropping');
+      } else if (ready() && data?.side === 'remote') {
+        const folder = data.tabId === tab.id && folderAt(e);
+        if (folder) { effect = 'move'; folder.row.classList.add('drop'); }
+      } else if (ready()) {
+        effect = 'copy';
+        panel.classList.add('dropping');
+      }
+      e.dataTransfer.dropEffect = effect;
+    });
+    panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) clear(); });
+    panel.addEventListener('drop', (e) => {
+      e.preventDefault();
+      clear();
+      if (!ready()) return;
+      const data = internal(e);
+      const folder = data && folderAt(e);
+      if (data?.side === 'local') uploadFrom(data.dir, data.names, folder?.path);
+      else if (data?.side === 'remote') { if (folder && data.tabId === tab.id) moveDropped(tab, data.dir, data.names, folder.path); }
+      else if (isFileDrag(e)) guard(api.uploadDropped(tab.id, tab.files.path, [...e.dataTransfer.files]));
+    });
+  }
+
+  return {
+    init, show, onStatus, refresh, ensureLoaded, terminalEnter, uploadFrom, downloadTo,
+    selectedNames: () => list.selection().map((e) => e.name),
+    ready: () => tab?.status === 'connected' && !!tab.files?.loaded,
+    current: () => (tab?.files?.loaded ? { tabId: tab.id, path: tab.files.path } : null),
+  };
+})();

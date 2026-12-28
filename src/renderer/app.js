@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lumiera (fanferly)
+'use strict';
+const App = { info: null, settings: null };
+
+App.save = async (patch) => {
+  Object.assign(App.settings, patch);
+  App.settings = await api.setSettings(patch);
+};
+
+(() => {
+  const openPrompts = new Map();
+
+  const NARROW = 1100;
+  const TABBAR = 36;
+  const PANELS_MIN = 330;
+  const PANELS_MIN_STACKED = 250;
+  const TERM_MIN = 90;
+  /* Which panel is in front when the window is too narrow for both. */
+  let side = 'local';
+  App.localMode = () => !!(App.settings.panelOpen && App.settings.localOpen);
+
+  function applyLayout() {
+    const s = App.settings;
+    const root = document.documentElement.style;
+    root.setProperty('--sidebar', `${s.sidebarWidth}px`);
+    const box = $('#app');
+    const local = App.localMode();
+    const narrow = local && innerWidth < NARROW;
+    box.classList.toggle('local', local);
+    box.classList.toggle('narrow', narrow);
+    box.classList.toggle('show-local', side === 'local');
+    $('[data-act=local]').setAttribute('aria-pressed', String(!!s.localOpen));
+    $('#tab-local').setAttribute('aria-pressed', String(side === 'local'));
+    $('#tab-remote').setAttribute('aria-pressed', String(side === 'remote'));
+    /* The panels get their room first, but the bars at the bottom never shut the terminal. */
+    const free = box.clientHeight - TABBAR - 4;
+    const room = Math.max(free - (narrow ? PANELS_MIN_STACKED : PANELS_MIN), Math.min(TERM_MIN, free - 170));
+    const height = Math.max(0, Math.min(s.termHeight, room));
+    root.setProperty('--top', `${TABBAR + height}px`);
+    box.classList.toggle('collapsed', local && height < 30);
+    root.setProperty('--split-a', `${s.localSplit}fr`);
+    root.setProperty('--split-b', `${1 - s.localSplit}fr`);
+    /* The terminal always keeps a usable width. */
+    const max = Math.max(280, innerWidth - s.sidebarWidth - 360);
+    root.setProperty('--panel', `${Math.min(s.panelWidth, max)}px`);
+    $('#app').classList.toggle('no-panel', !s.panelOpen);
+    $('#btn-panel').setAttribute('aria-pressed', String(s.panelOpen));
+    App.syncTransfer();
+  }
+
+  /* With This PC open, each toolbar has one button that sends its selection across. */
+  let listsReady = false;
+  App.syncTransfer = () => {
+    if (!listsReady) return;
+    const local = App.localMode();
+    const download = $('[data-act=download]');
+    const upload = $('[data-local=upload]');
+    $('[data-act=upload]').hidden = local;
+    download.textContent = local ? '← Download' : 'Download';
+    if (!local) {
+      download.title = 'Download selected';
+      download.disabled = !Files.ready();
+      return;
+    }
+    const set = (button, why, what) => {
+      button.disabled = !!why;
+      button.title = why || what;
+    };
+    const connected = Files.ready() ? '' : 'Connect to a server first';
+    set(upload, connected || (Local.selectedNames().length ? '' : 'Select files or folders on This PC to upload them'),
+      'Upload the selected items to the server folder');
+    set(download, connected || (Local.currentPath() ? '' : 'Open a folder on This PC first') ||
+      (Files.selectedNames().length ? '' : 'Select files or folders on the server to download them'),
+    'Download the selected items to the folder on This PC');
+  };
+
+  async function togglePanel() {
+    await App.save({ panelOpen: !App.settings.panelOpen });
+    applyLayout();
+    if (App.settings.panelOpen) { Files.ensureLoaded(); Local.show(Tabs.current()); }
+    else Tabs.current()?.term.focus();
+  }
+
+  App.toggleLocal = async () => {
+    await App.save({ localOpen: !App.settings.localOpen });
+    applyLayout();
+    Local.show(Tabs.current());
+  };
+
+  let expanded = 260;
+  async function setTerminalHeight(termHeight) {
+    await App.save({ termHeight });
+    applyLayout();
+  }
+  App.expandTerminal = () => { if (App.localMode() && App.settings.termHeight < 80) setTerminalHeight(expanded); };
+
+  function showSide(next) {
+    side = next;
+    applyLayout();
+  }
+
+  function horizontalSplitter() {
+    const bar = $('#hsplit');
+    bar.addEventListener('pointerdown', (e) => {
+      bar.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        const height = ev.clientY - $('#app').getBoundingClientRect().top - TABBAR;
+        const max = $('#app').clientHeight - TABBAR - 4 - PANELS_MIN;
+        /* Close to the top snaps shut. */
+        App.settings.termHeight = height < 40 ? 0 : Math.round(Math.min(height, max));
+        applyLayout();
+      };
+      const up = () => {
+        bar.removeEventListener('pointermove', move);
+        App.save({ termHeight: App.settings.termHeight });
+      };
+      bar.addEventListener('pointermove', move);
+      bar.addEventListener('pointerup', up, { once: true });
+    });
+    bar.addEventListener('dblclick', () => {
+      if (App.settings.termHeight > 0) { expanded = App.settings.termHeight; setTerminalHeight(0); }
+      else setTerminalHeight(expanded);
+    });
+    /* Dragging the gutter between the panels changes their widths. */
+    const gutter = $('#gutter');
+    gutter.addEventListener('pointerdown', (e) => {
+      if (e.target !== gutter || $('#app').classList.contains('narrow')) return;
+      gutter.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        const from = $('#localpanel').getBoundingClientRect().left;
+        const to = $('#panel').getBoundingClientRect().right;
+        App.settings.localSplit = Math.min(0.75, Math.max(0.25, (ev.clientX - from) / (to - from)));
+        applyLayout();
+      };
+      const up = () => {
+        gutter.removeEventListener('pointermove', move);
+        App.save({ localSplit: App.settings.localSplit });
+      };
+      gutter.addEventListener('pointermove', move);
+      gutter.addEventListener('pointerup', up, { once: true });
+    });
+  }
+
+  function fontSize(step) {
+    const size = Math.min(28, Math.max(9, App.settings.fontSize + step));
+    App.save({ fontSize: size });
+    Tabs.setFontSize(size);
+  }
+
+  function about() {
+    modal({
+      title: `About ${BRAND.name}`,
+      body: [el('div', { class: 'about' },
+        el('img', { src: '../../assets/icon.png', width: 64, height: 64, alt: '' }),
+        el('strong', { text: BRAND.name }),
+        el('span', { text: `Version ${App.info.version}` }),
+        el('span', { text: `by ${BRAND.maker}` }),
+        el('span', { text: BRAND.copyright }),
+        el('span', { class: 'legal', text: `Free software under ${BRAND.license}, with no warranty. You may share and change it under that license; see the LICENSE file in the application folder.` }))],
+      cancelValue: true,
+      buttons: [{ label: 'Close', value: true, primary: true }],
+    });
+  }
+
+  /* Questions from the connection: sign-in, host keys, overwrite. */
+  const fileFacts = (title, f) => el('div', { class: 'facts' }, el('strong', { text: title }),
+    el('span', { text: formatSize(f.size) }), el('span', { text: formatDate(f.mtime) }));
+
+  function showPrompt({ id, tabId, kind, data }) {
+    /* A question about an edited file can outlive its tab. */
+    if (tabId) {
+      if (!Tabs.get(tabId)) return api.promptReply(id, null);
+      Tabs.activate(tabId);
+    }
+    const target = `${data.username ? `${data.username}@` : ''}${data.host}:${data.port}`;
+    const line = (text, cls) => el('p', { class: cls, text });
+    const secret = () => el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });
+    const labelled = (label, control) => el('label', {}, el('span', { text: label }), control);
+    const remember = el('input', { type: 'checkbox' });
+    const rememberRow = (what) => (data.canRemember ? el('label', { class: 'check' }, remember, el('span', { text: `Remember this ${what}` })) : null);
+    const cancelOk = (ok) => [{ label: 'Cancel', value: false }, { label: ok, value: true, primary: true }];
+    let spec;
+    let answer;
+
+    if (kind === 'username') {
+      const input = el('input', { type: 'text', spellcheck: 'false' });
+      spec = { title: `User name for ${data.name}`, body: [line(target, 'hint'), labelled('User name', input)], buttons: cancelOk('Continue') };
+      answer = (v) => (v && input.value.trim() ? { value: input.value.trim() } : null);
+    } else if (kind === 'password' || kind === 'passphrase') {
+      const input = secret();
+      const word = kind === 'password' ? 'password' : 'passphrase';
+      spec = {
+        title: kind === 'password' ? `Password for ${data.name}` : `Passphrase for ${data.keyName}`,
+        body: [
+          line(target, 'hint'),
+          data.failed ? line(`⚠ ${kind === 'password' ? 'Authentication failed. Check the password and try again.' : 'Wrong passphrase. Try again.'}`, 'form-error') : null,
+          labelled(word[0].toUpperCase() + word.slice(1), secretField(input)),
+          rememberRow(word),
+        ],
+        buttons: cancelOk('Sign in'),
+      };
+      answer = (v) => (v ? { value: input.value, remember: remember.checked } : null);
+    } else if (kind === 'keyboard') {
+      const inputs = data.prompts.map((p) => (p.echo ? el('input', { type: 'text', autocomplete: 'off' }) : secret()));
+      spec = {
+        title: data.title || `Sign in to ${data.name}`,
+        body: [line(target, 'hint'), data.instructions ? line(data.instructions, 'server-text') : null, data.prompts.map((p, i) => labelled(p.prompt, p.echo ? inputs[i] : secretField(inputs[i])))],
+        buttons: cancelOk('Continue'),
+      };
+      answer = (v) => (v ? inputs.map((i) => i.value) : null);
+    } else if (kind === 'hostkey') {
+      spec = {
+        title: 'Trust this server?',
+        wide: true,
+        body: [
+          line(`This is the first connection to ${data.host}:${data.port}. Compare the fingerprint with one from the server administrator.`),
+          el('div', { class: 'fingerprint' }, el('span', { text: data.type }), el('code', { text: data.fingerprint })),
+        ],
+        buttons: [{ label: 'Cancel', value: false }, { label: 'Trust', value: true, primary: true }],
+        focus: null,
+      };
+      answer = (v) => v === true;
+    } else if (kind === 'hostkey-changed') {
+      spec = {
+        title: '⚠ The host key has changed',
+        tone: 'alarm',
+        /* Enter must never remove the saved key. */
+        focus: 'primary',
+        wide: true,
+        body: [
+          line(`The connection to ${data.host}:${data.port} was refused. Someone may be intercepting it, or the server was reinstalled. Check with the administrator before going on.`),
+          el('div', { class: 'fingerprint' }, el('span', { text: `Saved ${data.oldType}` }), el('code', { text: data.oldFingerprint })),
+          el('div', { class: 'fingerprint' }, el('span', { text: `Received ${data.type}` }), el('code', { text: data.fingerprint })),
+          line('Only if the change is expected: remove the saved key, then press Reconnect.', 'hint'),
+        ],
+        buttons: [{ label: 'Remove saved key', value: true, danger: true }, { label: 'Close', value: false, primary: true }],
+      };
+      answer = (v) => ({ remove: v === true });
+    } else if (kind === 'wsl-install') {
+      spec = {
+        title: 'Install openssh-server?',
+        wide: true,
+        focus: null,
+        body: [
+          line(`The terminal and files of "${data.distro}" need the package openssh-server, which is not installed there.`),
+          line('It is installed with apt-get inside the distribution, which needs an internet connection.'),
+          line('The ssh service is switched off again afterwards, only if it was not there before, so no network port stays open.'),
+        ],
+        buttons: cancelOk('Install'),
+      };
+      answer = (v) => v === true;
+    } else if (kind === 'conflict') {
+      const all = el('input', { type: 'checkbox' });
+      spec = {
+        title: 'File already exists',
+        wide: true,
+        body: [line(data.name, 'strong'), line(data.path, 'hint'),
+          data.info ? el('div', { class: 'compare' }, fileFacts('New file', data.info.source), fileFacts('Existing file', data.info.target)) : null,
+          el('label', { class: 'check' }, all, el('span', { text: 'Apply to all' }))],
+        buttons: [{ label: 'Cancel transfer', value: false }, { label: 'Skip', value: 'skip', primary: true }, { label: 'Overwrite', value: 'overwrite', danger: true }],
+      };
+      answer = (v) => (v ? { action: v, all: all.checked } : null);
+    } else if (kind === 'edit-conflict') {
+      spec = {
+        title: data.deleted ? 'The file is no longer on the server' : 'The file was changed on the server',
+        wide: true,
+        focus: 'primary',
+        body: [line(data.name, 'strong'), line(data.path, 'hint'),
+          data.server ? el('div', { class: 'compare' }, fileFacts('Server version now', data.server)) : null,
+          line(data.deleted ? 'It was removed or renamed after you opened it.' : 'Someone or something changed it after you opened it. Overwriting replaces those changes.')],
+        buttons: [{ label: 'Keep server version', value: 'keep', primary: true }, { label: 'Save as copy', value: 'copy' }, { label: 'Overwrite', value: 'overwrite', danger: true }],
+      };
+      answer = (v) => v || null;
+    } else if (kind === 'edit-empty') {
+      spec = {
+        title: 'Upload an empty file?',
+        wide: true,
+        focus: null,
+        body: [line(data.name, 'strong'), line(data.path, 'hint'), line('The saved file is empty, but the file on the server is not.')],
+        buttons: [{ label: 'Do not upload', value: false }, { label: 'Upload empty file', value: true, danger: true }],
+      };
+      answer = (v) => v === true;
+    } else if (kind === 'edit-open') {
+      const why = [data.large ? `it is large (${formatSize(data.size)})` : '', data.binary ? 'it does not look like a text file' : ''].filter(Boolean).join(' and ');
+      spec = { title: 'Edit this file?', focus: null, body: [line(data.name, 'strong'), line(`Please confirm: ${why}.`)], buttons: cancelOk('Edit') };
+      answer = (v) => v === true;
+    } else return api.promptReply(id, null);
+
+    const box = modal({ cancelValue: false, ...spec });
+    openPrompts.set(id, box);
+    return box.promise.then((value) => {
+      if (!openPrompts.delete(id)) return;
+      api.promptReply(id, answer(value));
+    });
+  }
+
+  function cancelPrompt(id) {
+    const box = openPrompts.get(id);
+    if (!box) return;
+    openPrompts.delete(id);
+    box.close(false);
+  }
+
+  function shortcuts(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog')) return;
+    const run = e.code === 'Tab' ? () => Tabs.cycle(e.shiftKey ? -1 : 1) : e.shiftKey && {
+      KeyT: () => Sidebar.edit(null),
+      KeyW: () => { const t = Tabs.current(); if (t) Tabs.close(t.id); },
+      KeyF: Tabs.openFind,
+      KeyE: togglePanel,
+      KeyC: document.activeElement?.closest('.term-pane') ? Tabs.copySelection : null,
+      KeyV: document.activeElement?.closest('.term-pane') ? Tabs.pasteClipboard : null,
+    }[e.code];
+    if (!run) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) run();
+  }
+
+  function splitters() {
+    for (const bar of document.querySelectorAll('.splitter')) {
+      bar.addEventListener('pointerdown', (e) => {
+        const left = bar.dataset.side === 'left';
+        bar.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+          if (left) App.settings.sidebarWidth = Math.min(480, Math.max(160, ev.clientX));
+          else App.settings.panelWidth = Math.min(900, Math.max(280, innerWidth - ev.clientX));
+          applyLayout();
+        };
+        const up = () => {
+          bar.removeEventListener('pointermove', move);
+          App.save({ sidebarWidth: App.settings.sidebarWidth, panelWidth: App.settings.panelWidth });
+        };
+        bar.addEventListener('pointermove', move);
+        bar.addEventListener('pointerup', up, { once: true });
+      });
+    }
+  }
+
+  async function start() {
+    api.onStatus(Tabs.setStatus);
+    api.onData(Tabs.data);
+    api.onTransfers(Transfers.update);
+    api.onPrompt(showPrompt);
+    api.onPromptCancel(cancelPrompt);
+    api.onNotice((message) => toast(message));
+    App.info = await api.info();
+    App.settings = App.info.settings;
+    document.title = BRAND.name;
+    $('#brand-name').textContent = BRAND.name;
+    applyLayout();
+    Files.init();
+    Local.init();
+    listsReady = true;
+    App.syncTransfer();
+    Transfers.init();
+    splitters();
+    horizontalSplitter();
+    addEventListener('resize', applyLayout);
+    /* The bars at the bottom change the height that is left. */
+    new ResizeObserver(applyLayout).observe($('#app'));
+    $('#tab-local').addEventListener('click', () => showSide('local'));
+    $('#tab-remote').addEventListener('click', () => showSide('remote'));
+    addEventListener('keydown', shortcuts, true);
+    addEventListener('focus', () => Local.refreshOnFocus());
+    /* A file dropped outside the file panel must not replace the page. */
+    for (const type of ['dragover', 'drop']) {
+      addEventListener(type, (e) => {
+        if (e.target.closest?.('#panel, #localpanel')) return;
+        e.preventDefault();
+        if (type === 'dragover') e.dataTransfer.dropEffect = 'none';
+      });
+    }
+    $('#search').addEventListener('input', Sidebar.render);
+    $('#btn-add').addEventListener('click', () => Sidebar.edit(null));
+    $('#btn-folder').addEventListener('click', () => Sidebar.newFolder());
+    $('#btn-import').addEventListener('click', (e) => Sidebar.importMenu(e.currentTarget));
+    $('#btn-about').addEventListener('click', about);
+    $('#btn-panel').addEventListener('click', togglePanel);
+    $('#btn-find').addEventListener('click', Tabs.openFind);
+    $('#btn-smaller').addEventListener('click', () => fontSize(-1));
+    $('#btn-larger').addEventListener('click', () => fontSize(1));
+    $('#find-next').addEventListener('click', () => Tabs.find(false));
+    $('#find-prev').addEventListener('click', () => Tabs.find(true));
+    $('#find-close').addEventListener('click', Tabs.closeFind);
+    $('#find-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); Tabs.find(e.shiftKey); }
+      if (e.key === 'Escape') Tabs.closeFind();
+    });
+    Files.show(null);
+    Local.show(null);
+    await Sidebar.reload();
+    Editing.init().catch((e) => toast(e.message));
+    for (const message of App.info.notices) toast(message);
+  }
+
+  start().catch((e) => toast(e.message));
+})();
