@@ -20,7 +20,7 @@
       </header>
       <input id="search" type="search" placeholder="Search servers" aria-label="Search servers">
       <div class="side-actions">
-        <button id="btn-add" class="tool" data-icon="plus" aria-label="Add server" title="Add server (Ctrl+Shift+T)"></button>
+        <button id="btn-add" class="tool" data-icon="plus" aria-label="Add server" title="Add server"></button>
         <button id="btn-folder" class="tool" data-icon="folder-plus" aria-label="New server folder" title="New folder"></button>
         <button id="btn-import" class="tool" data-icon="arrow-down-up" aria-label="Import or export" title="Import or export connections"></button>
       </div>
@@ -34,6 +34,7 @@
     <main id="center">
       <div id="tabbar">
         <div id="tabs" role="tablist"></div>
+        <button id="btn-new" class="tool" data-icon="plus" aria-label="New terminal" aria-haspopup="menu" title="New terminal or server (Ctrl+Shift+T opens the last used terminal)"></button>
         <div class="tab-tools">
           <button id="btn-smaller" class="tool" data-icon="a-arrow-down" aria-label="Smaller terminal text" title="Smaller terminal text"></button>
           <button id="btn-larger" class="tool" data-icon="a-arrow-up" aria-label="Larger terminal text" title="Larger terminal text"></button>
@@ -62,6 +63,9 @@
         <button data-local="hidden" class="tool" data-icon="eye" aria-label="Hidden files" title="Show hidden files" aria-pressed="false"></button>
         <button data-local="mkdir" class="tool" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
         <button data-local="upload" class="tool labelled" data-icon="arrow-right" aria-label="Upload"><span class="tool-label">Upload</span></button>
+        <button data-local="cd" class="tool" data-icon="square-terminal" aria-label="To terminal" title="Open this folder in the terminal"></button>
+        <button data-local="follow" class="tool" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
+        <button data-local="collapse" class="tool" data-icon="panel-right-close" aria-label="Collapse files" title="Collapse files (Ctrl+Shift+E)"></button>
       </div>
       <nav id="local-crumbs" class="crumbs" aria-label="Current folder on this PC"></nav>
       <input id="local-path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path on this PC">

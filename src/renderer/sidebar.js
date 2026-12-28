@@ -99,7 +99,26 @@ const Sidebar = (() => {
     };
     walk(null, 0, new Set());
     if (!nodes.length) nodes.push(el('p', { class: 'hint', text: query ? 'No matching servers.' : 'No servers yet.' }));
+    if (App.settings.pinLocal && (!query || 'this pc'.includes(query))) nodes.unshift(pinned());
     tree.replaceChildren(...nodes);
+  }
+
+  /* "This PC": opens the local terminal used last. */
+  function pinned() {
+    const node = el('div', { class: 'row pinned', role: 'treeitem', tabindex: '0', title: 'Local terminal on this computer' },
+      el('span', { class: 'kind-icon' }, icon('square-terminal', 14)), el('span', { class: 'label', text: 'This PC' }));
+    const open = () => Tabs.openLocal();
+    node.style.paddingLeft = '8px';
+    node.addEventListener('dblclick', open);
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); open(); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); node.nextElementSibling?.focus(); }
+    });
+    node.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      popupMenu(e.clientX, e.clientY, [{ label: 'Open terminal', run: open }, { label: 'Unpin from the sidebar', run: () => guard(App.pinLocal(false)) }]);
+    });
+    return node;
   }
 
   function folderOptions(current) {
@@ -319,7 +338,7 @@ const Sidebar = (() => {
   function importMenu(anchor) {
     const box = anchor.getBoundingClientRect();
     popupMenu(box.left, box.bottom + 4, [
-      { label: 'From PuTTY', run: () => importFrom('putty') },
+      App.info.platform === 'win32' ? { label: 'From PuTTY', run: () => importFrom('putty') } : false,
       { label: 'From MTPuTTY file…', run: () => importFrom('mtputty') },
       { label: 'Dermaga file…', run: () => importFrom('file') },
       App.info.wsl ? { label: 'WSL distributions', run: () => importFrom('wsl') } : false,

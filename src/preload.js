@@ -39,6 +39,9 @@ contextBridge.exposeInMainWorld('dermaga', {
 
   openSession: call('session:open'),
   connect: call('session:connect'),
+  localShells: call('local:shells'),
+  openLocalTerminal: call('session:open-local'),
+  terminalBusy: call('session:busy'),
   closeSession: call('session:close'),
   input: send('session:input'),
   inputBinary: send('session:binary'),

@@ -112,7 +112,7 @@ async function until(check, what, timeout = 20000) {
     await step('empty state, About', async () => {
       await both('01-empty');
       await page.click('#btn-about');
-      assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.4\.0\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
+      assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.5\.0\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
       await shot('02-about');
       await dialogButton('Close').click();
     });
@@ -845,6 +845,12 @@ async function until(check, what, timeout = 20000) {
 
     await require('./v4.ui')({
       step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, launch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+
+    await require('./terminal.ui')({
+      step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, type, terminalText, profileDir, relaunch, launch, dialogButton,
       get page() { return page; },
       get app() { return app; },
     });

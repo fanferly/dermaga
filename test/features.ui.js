@@ -134,9 +134,9 @@ module.exports = async (ctx) => {
   });
 
   await step('toolbars: one row for This PC, no middle column, what each button needs', async () => {
-    const tops = await page().evaluate(() => [...document.querySelector('#localpanel .panel-tools').children].map((n) => { const b = n.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
+    const tops = await page().evaluate(() => [...document.querySelector('#localpanel .panel-tools').children].filter((n) => n.getClientRects().length).map((n) => { const b = n.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
     assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `local toolbar wraps: ${tops}`);
-    assert.deepStrictEqual(await page().locator('#localpanel .panel-tools button').evaluateAll((list) => list.map((b) => b.getAttribute('aria-label'))),
+    assert.deepStrictEqual(await page().locator('#localpanel .panel-tools button:visible').evaluateAll((list) => list.map((b) => b.getAttribute('aria-label'))),
       ['Places', 'Up', 'Refresh', 'Hidden files', 'New folder', 'Upload']);
     assert.strictEqual(await page().locator('[data-local=upload]').innerText(), 'Upload');
     const r = await rows();
@@ -254,7 +254,7 @@ module.exports = async (ctx) => {
     assert.deepStrictEqual(refused, Array(11).fill('refused'));
   });
 
-  await step('local panel: new folder, rename, delete to the Recycle Bin, Show in Explorer', async () => {
+  await step('local panel: new folder, rename, delete to the Trash, show in the file manager', async () => {
     await fakeShell();
     await page().click('[data-local=mkdir]');
     await page().locator('dialog input').fill('made on pc');
@@ -274,12 +274,12 @@ module.exports = async (ctx) => {
     await localRow('renamed').waitFor();
     await localRow('renamed').click();
     await localRow('renamed').click({ button: 'right' });
-    await menuItem('Show in Explorer').click();
+    await menuItem('Show in file manager').click();
     await localRow('renamed').click();
     await page().keyboard.press('Delete');
-    assert.match(await page().locator('dialog[open]').innerText(), /to the Recycle Bin/);
+    assert.match(await page().locator('dialog[open]').innerText(), /to the Trash/);
     await shot('v05-recycle');
-    await dialogButton('Move to Recycle Bin').click();
+    await dialogButton('Move to Trash').click();
     await until(async () => (await localRow('renamed').count()) === 0, 'trashed');
     assert.deepStrictEqual(await app().evaluate(() => [global.trashed, global.revealed]), [[path.join(pc, 'renamed')], [path.join(pc, 'renamed')]]);
     await localRow('site').click({ button: 'right' });

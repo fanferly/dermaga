@@ -32,6 +32,8 @@ distro=$2; shift 2
 entry=$(grep -F -- "$distro|" "$S/distros" | head -n 1)
 if [ "\${entry%%|*}" != "$distro" ]; then say 'There is no distribution with the supplied name.' 'Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND'; exit 1; fi
 if [ -e "$S/broken" ]; then say 'The Windows Subsystem for Linux instance has terminated.'; exit 1; fi
+# A local terminal of the program: a plain shell stands in for the one inside the distribution.
+if [ "$1 $2" = '--cd ~' ] && [ $# = 2 ]; then cd "$S"; exec env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$S" TERM=xterm-256color WSL_DISTRO_NAME="$distro" PS1='$ ' bash --norc --noprofile -i; fi
 if [ "$1 $2 $3" = '--exec /usr/bin/id -un' ]; then echo "\${entry#*|}"; exit 0; fi
 [ "$1 $2 $3 $4 $5" = '-u root --exec /bin/sh -c' ] || { echo "fake wsl: unexpected arguments" >&2; exit 64; }
 loader=$6; shift 6

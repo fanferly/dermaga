@@ -13,11 +13,18 @@ const Local = (() => {
   const sepOf = (path) => (path.includes('\\') ? '\\' : '/');
   const join = (dir, name) => (dir.endsWith(sepOf(dir)) ? dir + name : `${dir}${sepOf(dir)}${name}`);
 
+  /* What Windows calls its bin and file manager. */
+  const windows = () => App.info.platform === 'win32';
+  const bin = () => (windows() ? 'Recycle Bin' : 'Trash');
+  const reveal = () => (windows() ? 'Show in Explorer' : 'Show in file manager');
+  const followState = (t) => (t.follow ||= { epoch: 0, termDir: undefined, note: '', timer: null });
+
   function show(next) {
-    if (list && App.localMode()) state().scroll = $('#locallist').scrollTop;
+    /* The other arrangement may already be in place, so what was shown before is asked. */
+    if (list && $('#locallist').clientHeight) state().scroll = $('#locallist').scrollTop;
     if (next !== tab) delete $('#local-path').dataset.typing;
     tab = next;
-    if (!App.localMode()) return;
+    if (!App.showsLocal()) return;
     if (state().loaded) list.arrange(state());
     render();
     $('#locallist').scrollTop = state().scroll;
@@ -25,7 +32,7 @@ const Local = (() => {
   }
 
   async function ensureLoaded() {
-    if (!App.localMode()) return;
+    if (!App.showsLocal()) return;
     const s = state();
     /* The folder comes first: asking every drive letter can take a while on some computers. */
     if (!s.loaded && !s.loading && !s.error) await load(tab, null);
@@ -38,7 +45,7 @@ const Local = (() => {
   async function load(owner, path, { keep, typed } = {}) {
     const s = (owner || alone).local;
     const request = ++s.request;
-    const shown = () => s === state() && App.localMode();
+    const shown = () => s === state() && App.showsLocal();
     s.loading = true;
     s.error = '';
     if (shown()) list.renderMessage();
@@ -72,7 +79,7 @@ const Local = (() => {
    * redrawn, and only when something changed: selection, scroll and a half-typed path stay.
    */
   async function refreshOnFocus() {
-    if (!App.localMode()) return;
+    if (!App.showsLocal()) return;
     const s = state();
     if (!s.loaded || s.loading) return;
     const request = ++s.request;
@@ -80,9 +87,65 @@ const Local = (() => {
     if (!result || request !== s.request || listingKey(result.entries) === listingKey(s.entries)) return;
     s.entries = result.entries;
     list.arrange(s);
-    if (s === state() && App.localMode()) list.render();
+    if (s === state() && App.showsLocal()) list.render();
   }
-  const refresh = () => { if (App.localMode()) load(tab, state().path, { keep: true }); };
+  const refresh = () => { if (App.showsLocal()) load(tab, state().path, { keep: true }); };
+
+  /* ---------- following the folder of a local terminal ---------- */
+  function onStatus(t) {
+    const f = followState(t);
+    f.epoch++;
+    f.termDir = undefined;
+    f.note = '';
+    clearTimeout(f.timer);
+    if (t.status === 'connected') prime(t);
+    if (t === tab) render();
+  }
+
+  function unavailable(t, reason) {
+    followState(t).note = reason;
+    if (t === tab) renderFollow();
+  }
+
+  /* The folder the shell starts in is only remembered; the panel moves when it changes. */
+  async function prime(t) {
+    const f = followState(t);
+    const { epoch } = f;
+    if (!App.settings.followTerminal) return;
+    const result = await api.terminalCwd(t.id).catch(() => null);
+    if (!result || epoch !== f.epoch) return;
+    if (!result.supported) unavailable(t, result.reason);
+    else if (result.path) f.termDir ??= result.path;
+  }
+
+  const canFollow = (t) => App.settings.followTerminal && t === tab && App.showsLocal() && t.status === 'connected' &&
+    !followState(t).note && t.term.buffer.active.type !== 'alternate';
+
+  function terminalEnter(t) {
+    if (!canFollow(t)) return;
+    const f = followState(t);
+    clearTimeout(f.timer);
+    f.timer = setTimeout(async () => {
+      const { epoch } = f;
+      const result = await api.terminalCwd(t.id).catch(() => null);
+      if (!result || epoch !== f.epoch) return;
+      if (!result.supported) return unavailable(t, result.reason);
+      const s = state();
+      if (!result.path || f.termDir === result.path) return undefined;
+      const first = f.termDir === undefined;
+      if (!canFollow(t) || document.querySelector('dialog') || s.loading || !s.loaded) return undefined;
+      f.termDir = result.path;
+      if (!first && result.path !== s.path) load(t, result.path);
+      return undefined;
+    }, 300);
+  }
+
+  function renderFollow() {
+    const button = $('[data-local=follow]');
+    const note = tab?.shell ? followState(tab).note : '';
+    button.setAttribute('aria-pressed', String(!!App.settings.followTerminal));
+    button.title = note ? `Cannot follow the terminal here: ${note}` : 'Follow the folder of the terminal';
+  }
 
   function renderPlaces() {
     const select = $('#local-drive');
@@ -92,7 +155,11 @@ const Local = (() => {
 
   function placesMenu(button) {
     const box = button.getBoundingClientRect();
-    popupMenu(box.left, box.bottom + 4, (roots?.places || []).map((p) => ({ label: p.name, run: () => go(p.path) })));
+    const places = (roots?.places || []).map((p) => ({ label: p.name, run: () => go(p.path) }));
+    /* Opened only when asked for: it starts the distribution. */
+    const distro = tab?.shell?.kind === 'wsl' && windows() ? tab.shell.id.slice('wsl:'.length) : '';
+    if (distro) places.push({ label: `Home folders of ${distro}`, run: () => go(`\\\\wsl.localhost\\${distro}\\home`, { typed: true }) });
+    popupMenu(box.left, box.bottom + 4, places);
   }
 
   function syncDrive() {
@@ -106,8 +173,11 @@ const Local = (() => {
     showPath($('#local-path'), s.loaded ? s.path : '');
     for (const b of document.querySelectorAll('#localpanel [data-local]')) {
       const act = b.dataset.local;
-      b.disabled = act === 'hidden' || act === 'refresh' ? false : !s.loaded || (act === 'up' && !s.parent);
+      b.disabled = act === 'hidden' || act === 'refresh' || act === 'follow' || act === 'collapse' ? false :
+        !s.loaded || (act === 'up' && !s.parent) || (act === 'cd' && tab?.status !== 'connected');
     }
+    renderFollow();
+    $('#local-drive').hidden = !windows();
     $('[data-local=hidden]').setAttribute('aria-pressed', String(!!App.settings.localShowHidden));
     syncDrive();
     crumbs(s.loaded ? s.path : null);
@@ -132,6 +202,12 @@ const Local = (() => {
   };
 
   async function act(action) {
+    if (action === 'collapse') return App.togglePanel();
+    if (action === 'follow') {
+      await App.save({ followTerminal: !App.settings.followTerminal });
+      if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.shell && t.status === 'connected') prime(t);
+      return render();
+    }
     if (action === 'hidden') {
       await App.save({ localShowHidden: !App.settings.localShowHidden });
       if (state().loaded) list.arrange(state());
@@ -146,6 +222,7 @@ const Local = (() => {
     const names = items.map((e) => e.name);
     const after = (promise) => guard(promise).then(() => { if (s.path === dir) load(owner, dir, { keep: true }); });
     switch (action) {
+      case 'cd': return openInTerminal(owner, names.length === 1 && isDir(items[0]) ? join(dir, names[0]) : dir);
       case 'up': return s.parent ? go(s.parent) : undefined;
       case 'mkdir': {
         const name = await askText('New folder on this PC', 'Folder name', '', 'Create');
@@ -159,9 +236,9 @@ const Local = (() => {
       case 'delete': {
         if (!names.length) return toast('Select the files or folders to delete first.', 'info');
         const shownNames = names.slice(0, 10);
-        const ok = await confirmBox(`Move ${names.length} item${names.length === 1 ? '' : 's'} to the Recycle Bin?`,
+        const ok = await confirmBox(`Move ${names.length} item${names.length === 1 ? '' : 's'} to the ${bin()}?`,
           [el('ul', { class: 'names' }, shownNames.map((n) => el('li', { text: n })), names.length > shownNames.length ? el('li', { text: `… and ${names.length - shownNames.length} more` }) : null)],
-          'Move to Recycle Bin', true);
+          `Move to ${bin()}`, true);
         return ok ? after(api.trashLocal(dir, names)) : undefined;
       }
       case 'reveal': return guard(api.revealLocal(dir, names.length === 1 ? names[0] : null));
@@ -169,6 +246,11 @@ const Local = (() => {
       case 'edit': return items.length === 1 && !isDir(items[0]) ? edit(items[0], 'default') : undefined;
       default: return undefined;
     }
+  }
+
+  function openInTerminal(t, dir) {
+    if (!t?.shell || t.status !== 'connected') return undefined;
+    return guard(api.cd(t.id, dir).then(() => { t.term.focus(); terminalEnter(t); }));
   }
 
   const editing = new Set();
@@ -183,24 +265,28 @@ const Local = (() => {
   }
 
   function menu(x, y, items) {
+    const local = !!tab?.shell;
+    const toTerminal = (path) => (local ? [{ label: 'Open in terminal', disabled: tab.status !== 'connected', run: () => openInTerminal(tab, path) }] : []);
     const one = items.length === 1 && !isDir(items[0]);
-    popupMenu(x, y, items.length ? [
+    popupMenu(x, y, (items.length ? [
       { label: 'Open', disabled: items.length !== 1 || !isDir(items[0]), run: () => open(items[0]) },
       { label: 'Edit', key: 'F4', disabled: !one, run: () => edit(items[0], 'default') },
       { label: 'Edit with ▸', disabled: !one, run: () => Editing.editWith(x, y, (choice) => edit(items[0], choice)) },
       null,
-      { label: 'Upload to server', run: () => act('upload') },
+      local ? false : { label: 'Upload to server', run: () => act('upload') },
       { label: 'Rename…', key: 'F2', disabled: items.length !== 1, run: () => act('rename') },
-      { label: 'Delete (Recycle Bin)…', key: 'Del', danger: true, run: () => act('delete') },
+      { label: `Delete (${bin()})…`, key: 'Del', danger: true, run: () => act('delete') },
       null,
-      { label: 'Show in Explorer', run: () => act('reveal') },
+      ...toTerminal(items.length === 1 && isDir(items[0]) ? join(state().path, items[0].name) : state().path),
+      { label: reveal(), run: () => act('reveal') },
     ] : [
       { label: 'New folder…', run: () => act('mkdir') },
       { label: 'Refresh', key: 'F5', run: () => act('refresh') },
       null,
-      { label: 'Show in Explorer', run: () => act('reveal') },
+      ...toTerminal(state().path),
+      { label: reveal(), run: () => act('reveal') },
       { label: 'Set default editor…', run: Editing.defaultEditor },
-    ]);
+    ]).filter((item) => item !== false));
   }
 
   /* A double click enters a folder and edits a file; it never runs or transfers one. */
@@ -249,7 +335,7 @@ const Local = (() => {
     });
     panel.addEventListener('dragover', (e) => {
       const data = e.dataTransfer?.types.includes(Drag.type) ? Drag.data : null;
-      const ok = data?.side === 'remote' && state().loaded;
+      const ok = data?.side === 'remote' && !tab?.shell && state().loaded;
       e.preventDefault();
       e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
       panel.classList.toggle('dropping', !!ok);
@@ -266,5 +352,5 @@ const Local = (() => {
     });
   }
 
-  return { init, show, ensureLoaded, refresh, refreshOnFocus, selectedNames: () => list.selection().map((e) => e.name), currentPath: () => (state().loaded ? state().path : null) };
+  return { init, show, onStatus, terminalEnter, ensureLoaded, refresh, refreshOnFocus, selectedNames: () => list.selection().map((e) => e.name), currentPath: () => (state().loaded ? state().path : null) };
 })();

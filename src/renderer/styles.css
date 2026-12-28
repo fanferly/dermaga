@@ -31,7 +31,19 @@ textarea { resize: vertical; }
 #app { flex: 1; min-height: 160px; display: grid; grid-template-columns: var(--sidebar) 4px minmax(0, 1fr) 4px var(--panel); grid-template-rows: minmax(0, 1fr); }
 #app.no-panel { grid-template-columns: var(--sidebar) 4px minmax(0, 1fr); }
 #app.no-panel > #panel, #app.no-panel > .splitter[data-side=right] { display: none; }
-#app:not(.local) > #localpanel, #app:not(.local) > #gutter, #app:not(.local) > #hsplit { display: none; }
+#app:not(.local):not(.localtab) > #localpanel, #app:not(.local) > #gutter, #app:not(.local) > #hsplit { display: none; }
+/* A local terminal: This PC stands where the server panel does. */
+#app.localtab > #panel, #app.localtab.no-panel > #localpanel { display: none; }
+#app:not(.localtab) [data-local=cd], #app:not(.localtab) [data-local=follow], #app:not(.localtab) [data-local=collapse] { display: none; }
+#app.localtab [data-local=upload] { display: none; }
+/* A local tab has more buttons here (terminal, follow, collapse): in a narrow panel they stay on one row. */
+#app.localtab > #localpanel { container: thispc / inline-size; }
+@container thispc (max-width: 340px) {
+  #app.localtab #localpanel .panel-tools { gap: 1px; padding-inline: 5px; }
+  #app.localtab #localpanel .side-title { display: none; }
+  #app.localtab #localpanel .panel-tools button.tool { width: 26px; }
+  #app.localtab #local-drive { max-width: 46px; padding-inline: 2px; }
+}
 
 /* With "Local": terminal on top, this computer and the server side by side below. */
 #app.local { grid-template-columns: var(--sidebar) 4px minmax(0, var(--split-a)) 4px minmax(0, var(--split-b)); grid-template-rows: var(--top) 4px minmax(0, 1fr); }
@@ -56,7 +68,7 @@ textarea { resize: vertical; }
 body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none !important; }
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none !important; }
 .splitter:focus-visible, #hsplit:focus-visible, #gutter:focus-visible { background: var(--spark); }
-#panel.will-collapse { opacity: .35; }
+#panel.will-collapse, #localpanel.will-collapse { opacity: .35; }
 #hsplit:hover { background: var(--spark); }
 #gutter { display: flex; min-width: 0; min-height: 0; background: var(--line); cursor: col-resize; touch-action: none; }
 #gutter:hover { background: var(--spark); }
@@ -90,6 +102,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .row { display: flex; align-items: center; gap: 6px; height: 28px; padding-right: 8px; cursor: pointer; }
 .row:hover { background: rgba(255,255,255,.05); }
 .row.selected { background: rgba(56,182,224,.18); }
+.row.pinned { border-bottom: 1px solid var(--line); font-weight: 600; }
 .row .twisty, .row .glyph { width: 16px; flex: none; color: var(--muted); text-align: center; font-size: 11px; }
 .row.folder .label { font-weight: 600; }
 .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -98,14 +111,15 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 
 #center { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 #tabbar { display: flex; align-items: stretch; background: var(--surface); border-bottom: 1px solid var(--line); height: 36px; flex: none; }
-#tabs { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
-.tab { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-right: 1px solid var(--line); border-top: 2px solid transparent; color: var(--muted); cursor: pointer; flex: 0 1 180px; min-width: 96px; }
+#tabs { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
+#btn-new { align-self: center; margin: 0 4px; }
+.tab { display: flex; align-items: center; gap: 6px; width: 180px; padding: 0 4px 0 10px; border-right: 1px solid var(--line); border-top: 2px solid transparent; color: var(--muted); cursor: pointer; flex: 0 1 180px; min-width: 96px; }
 .tab.active { background: var(--night); color: var(--ink); border-top-color: var(--spark); }
 .tab .label { flex: 1; }
 .tab .state { font-size: 11px; width: 10px; text-align: center; }
 .tab.connected .state { color: #5fd38a; }
 .tab.error .state { color: var(--rose); font-weight: 700; }
-.tab-tools { display: flex; align-items: center; gap: 4px; padding: 0 6px; flex: none; }
+.tab-tools { display: flex; align-items: center; gap: 4px; padding: 0 6px; flex: none; margin-left: auto; }
 #findbar { position: absolute; z-index: 5; top: 42px; right: 20px; display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
 #findbar input { width: 220px; }
 #findbar input.missing { border-color: var(--rose); }

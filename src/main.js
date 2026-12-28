@@ -10,7 +10,7 @@ const path = require('path');
 /* Keeps the compiled form of the program's scripts for the next start. */
 try { require('module').enableCompileCache(path.join(app.getPath('userData'), 'compile-cache')); } catch { /* only slower */ }
 const { execFile, spawn } = require('child_process');
-const { createStore, newId, isObject } = require('./core/store');
+const { createStore, newId, isObject, EDITOR_CHOICES } = require('./core/store');
 const { createSecrets } = require('./core/secrets');
 const { createHostKeys } = require('./core/hostkeys');
 const updates = require('./core/updates');
@@ -27,6 +27,9 @@ const { openLocal } = require('./core/localedit');
 const remoteops = require('./core/remoteops');
 const { sameTarget } = require('./core/edit');
 const { createWsl, systemWsl } = require('./core/wsl');
+const shells = require('./core/shells');
+const { LocalSession } = require('./core/localshell');
+const { createTree } = require('./core/ptree');
 
 const tabs = new Map();
 const prompts = new Map();
@@ -41,6 +44,7 @@ let closeConfirmed = false;
 let local;
 let edits;
 let wsl = null;
+let processTree = null;
 let recovered = Promise.resolve(0);
 const operations = new Map();
 let nextOperation = 1;
@@ -123,7 +127,49 @@ function openTab(serverId) {
   const { Session } = sessions();
   const session = new Session({ server, hostkeys, secrets, wsl, prompt: (kind, data) => prompt(id, kind, data) });
   const queue = new TransferQueue(() => session.sftp());
-  const t = { id, serverId: server.id, session, queue, chunks: [] };
+  queue.on('update', (jobs) => send('transfer:update', id, jobs));
+  addTab({ id, serverId: server.id, session, queue });
+  return { tabId: id, server };
+}
+
+/* A local tab has nothing to transfer. */
+const noTransfers = () => {
+  const none = () => { throw new Error('A local terminal has no server files.'); };
+  return { busy: () => false, stopAll: async () => {}, cancel: none, retry: none, clearFinished: () => {}, addUploads: none, addDownloads: none };
+};
+
+/* ---------- local terminals ---------- */
+let shellList = null;
+
+function findShells() {
+  const found = shells.findShells({ wsl, runReg: reg }).then((list) => (shellList = list));
+  return found;
+}
+const shellView = ({ id, kind, name }) => ({ id, kind, name });
+const defaultShell = (list) => list.find((s) => s.id === store.settings().lastShell) || list[0];
+
+async function listShells() {
+  const list = await findShells();
+  return { shells: list.map(shellView), default: defaultShell(list)?.id || null };
+}
+
+/* The window sends the id of a shell this process found, never a program. */
+async function openLocalTab(shellId) {
+  let list = shellList;
+  if (!list || (shellId !== null && !list.some((s) => s.id === str(shellId, 120)))) list = await findShells();
+  const shell = shellId === null ? defaultShell(list) : list.find((s) => s.id === shellId);
+  if (!shell) throw new Error('This shell is no longer there.');
+  store.setSettings({ lastShell: shell.id });
+  processTree ||= createTree();
+  const id = newId();
+  const session = new LocalSession({ shell, home: app.getPath('home'), tree: processTree });
+  addTab({ id, serverId: null, local: shell, session, queue: noTransfers() });
+  return { tabId: id, server: { kind: 'local', name: shell.name }, shell: shellView(shell) };
+}
+
+function addTab(t) {
+  const { id, session } = t;
+  t.chunks = [];
   const flush = () => {
     if (!t.chunks.length) return;
     const data = Buffer.concat(t.chunks);
@@ -140,9 +186,14 @@ function openTab(serverId) {
     if (status === 'closed' || status === 'error') cancelPrompts(id, ['username', 'password', 'passphrase', 'keyboard', 'hostkey', 'wsl-install']);
     send('session:status', id, status, message);
   });
-  queue.on('update', (jobs) => send('transfer:update', id, jobs));
   tabs.set(id, t);
-  return { tabId: id, server };
+}
+
+/* Programs started in local terminals are ended with them, and waited for. */
+const closing = new Set();
+const localTabs = () => [...tabs.values()].filter((t) => t.local);
+async function localBusy() {
+  return (await Promise.all(localTabs().map((t) => t.session.busy()))).some(Boolean);
 }
 
 /* Edits that go with a tab: opened from it, or left without a tab and on the same account. */
@@ -158,10 +209,15 @@ async function closeTab(id) {
   tabs.delete(id);
   await t.queue.stopAll();
   t.session.removeAllListeners();
-  t.session.close();
+  if (!t.local) return void t.session.close();
+  /* Kept until its processes are gone, so that quitting does not overtake them. */
+  closing.add(t.session);
+  await t.session.close();
+  closing.delete(t.session);
 }
 
-const isBusy = () => operations.size > 0 || [...tabs.values()].some((t) => t.queue.busy() || t.session.status === 'connected' || t.session.status === 'connecting');
+/* What can be told at once; programs in local terminals are asked about with localBusy(). */
+const isBusy = () => operations.size > 0 || [...tabs.values()].some((t) => t.queue.busy() || (!t.local && (t.session.status === 'connected' || t.session.status === 'connecting')));
 
 /* ---------- import ---------- */
 /* reg.exe by its full path; a missing key gives ''. */
@@ -200,6 +256,7 @@ function registerIpc() {
     name: app.getName(),
     version: app.getVersion(),
     wsl: !!wsl,
+    platform: process.platform,
     settings: store.settings(),
     notices: notices.slice(),
   }));
@@ -244,7 +301,7 @@ function registerIpc() {
   handle('settings:set', (patch) => {
     const rest = { ...obj(patch) };
     /* Folders and programs are only ever set by this process. */
-    for (const k of ['lastDownloadDir', 'lastLocalDir', 'localDirs', 'editor', 'editorPath', 'lastUpdateCheck', 'skippedVersion', 'lastUpdateDir']) delete rest[k];
+    for (const k of ['lastDownloadDir', 'lastLocalDir', 'localDirs', 'editor', 'editorPath', 'lastUpdateCheck', 'skippedVersion', 'lastUpdateDir', 'lastShell']) delete rest[k];
     return store.setSettings(rest);
   });
   handle('dialog:keyfile', async () => {
@@ -337,9 +394,12 @@ function registerIpc() {
   });
 
   handle('session:open', openTab);
+  handle('local:shells', listShells);
+  handle('session:open-local', openLocalTab);
+  handle('session:busy', (id) => { const t = tab(id); return t.local ? t.session.busy() : false; });
   handle('session:connect', (id, cols, rows) => {
     const t = tab(id);
-    const server = store.getServer(t.serverId);
+    const server = t.local ? null : store.getServer(t.serverId);
     if (server) t.session.server = server;
     if (Number.isInteger(cols) && Number.isInteger(rows)) t.session.resize(cols, rows);
     t.session.connect();
@@ -355,7 +415,12 @@ function registerIpc() {
     if (Number.isInteger(cols) && Number.isInteger(rows) && cols > 0 && rows > 0 && cols <= 2000 && rows <= 2000) tab(id).session.resize(cols, rows);
   });
   listen('session:ack', (id, bytes) => { if (Number.isInteger(bytes) && bytes > 0) tab(id).session.ack(bytes); });
-  handle('session:cd', (id, dir) => tab(id).session.write(cdCommand(str(dir))));
+  handle('session:cd', (id, dir) => {
+    const t = tab(id);
+    if (!t.local) return t.session.write(cdCommand(str(dir)));
+    /* A folder of this computer, written the way the shell of this tab takes it. */
+    return t.session.write(shells.quoteCd(t.local, local.check(str(dir, 32000))));
+  });
   handle('session:cwd', (id) => tab(id).session.terminalCwd());
 
   handle('files:list', async (id, dir) => {
@@ -444,10 +509,12 @@ function registerLocalIpc() {
   };
   handle('local:roots', () => local.roots());
   handle('local:list', async (tabId, dir, typed) => {
-    const serverId = tabId ? tab(str(tabId, 64)).serverId : null;
+    const owner = tabId ? tab(str(tabId, 64)) : null;
+    const serverId = owner?.serverId || null;
     let listed;
     if (dir === null) {
-      const candidates = startFolders(serverId);
+      /* Beside a local terminal the panel starts where the shell does. */
+      const candidates = owner?.local ? [app.getPath('home')] : startFolders(serverId);
       for (const [i, candidate] of candidates.entries()) {
         /* A drive that no longer answers must not leave the panel waiting; home comes last and is waited for. */
         const listing = local.list(candidate).catch(() => null);
@@ -471,11 +538,13 @@ function registerLocalIpc() {
     name: str(name),
     program: () => pickProgram(choice),
     ask: (data) => prompt(null, 'edit-open', data),
-    launch: (program, file) => editors.launch(spawn, program, file),
+    launch: (program, file) => editors.launch(spawn, program, file, editorEnv()),
   }));
 }
 
 /* ---------- editing and server-side copy and move ---------- */
+const editorEnv = () => (process.platform === 'linux' ? shells.cleanEnv(process.env) : undefined);
+
 const targetOf = (t) => {
   const { kind, distro, host, port } = t.session.server;
   const where = kind === 'wsl' ? { kind, distro } : { host, port };
@@ -519,7 +588,7 @@ function registerEditIpc(conflict) {
     if (choice === 'choose') {
       const program = await chooseProgram();
       if (program) store.setSettings({ editor: 'custom', editorPath: program });
-    } else if (['auto', 'notepad++', 'notepad', 'custom'].includes(choice)) store.setSettings({ editor: choice });
+    } else if (EDITOR_CHOICES.includes(choice)) store.setSettings({ editor: choice });
     else throw new Error('Invalid argument');
   });
   handle('edit:open', async (id, dir, name, choice) => {
@@ -532,7 +601,7 @@ function registerEditIpc(conflict) {
     await recovered;
     const opened = await edits.open({ tabId: id, target: targetOf(t), serverName: t.session.server.name, remotePath });
     if (!opened) return null;
-    await editors.launch(spawn, program, edits.file(opened.id));
+    await editors.launch(spawn, program, edits.file(opened.id), editorEnv());
     return opened;
   });
   handle('edit:list', async () => { await recovered; return { edits: edits.list(), recovered: await recovered }; });
@@ -593,13 +662,15 @@ let asking = false;
 /* Asks when something would be lost or cut off. True to go on. */
 async function mayQuit(question, confirmLabel) {
   const unsaved = (await edits.unsaved()).length;
-  if (!unsaved && !isBusy()) return true;
+  const programs = await localBusy();
+  if (!unsaved && !isBusy() && !programs) return true;
   const transferring = [...tabs.values()].some((t) => t.queue.busy());
   const lines = [];
   if (unsaved) lines.push(`${unsaved} edited file${unsaved === 1 ? ' is' : 's are'} not uploaded. The local cop${unsaved === 1 ? 'y is' : 'ies are'} kept and offered again next time.`);
   if (transferring) lines.push('File transfers are still running and will be cancelled. All sessions will be disconnected.');
   else if (operations.size) lines.push('Files are still being copied or moved on the server. All sessions will be disconnected.');
-  else if (tabs.size) lines.push('Open sessions will be disconnected.');
+  else if ([...tabs.values()].some((t) => !t.local)) lines.push('Open sessions will be disconnected.');
+  if (programs) lines.push('Programs are still running in local terminals. They will be ended.');
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning', buttons: [confirmLabel, 'Cancel'], defaultId: 1, cancelId: 1, message: question, detail: lines.join('\n\n'),
   });
@@ -608,6 +679,7 @@ async function mayQuit(question, confirmLabel) {
 
 async function shutDown() {
   await Promise.all([...tabs.keys()].map(closeTab));
+  await Promise.all([...closing].map((session) => session.close()));
   await edits.release();
   edits.dispose();
   closeConfirmed = true;
@@ -657,7 +729,9 @@ function getUpdater() {
   return updater;
 }
 
-const installed = () => updates.isInstalled((testUpdates && process.env.DERMAGA_UPDATE_EXE) || process.execPath);
+/* Only the Windows installer can be run by the app; elsewhere the release page is opened. */
+const installed = () => (process.platform === 'win32' || !!testUpdates) &&
+  updates.isInstalled((testUpdates && process.env.DERMAGA_UPDATE_EXE) || process.execPath);
 const updateView = () => (found ? { version: found.version, notes: found.notes, installable: !!(found.setup && found.sums && installed()) } : null);
 
 async function checkForUpdate(manual) {
@@ -684,7 +758,7 @@ function checkIfDue() {
 function scheduleUpdates() {
   removeOldDownload();
   /* Only a released program looks by itself, not one run from the source. */
-  if (!(app.isPackaged && process.platform === 'win32') && !testUpdates) return;
+  if (!(app.isPackaged && (process.platform === 'win32' || process.platform === 'linux')) && !testUpdates) return;
   setTimeout(checkIfDue, UPDATE_DELAY).unref();
   setInterval(checkIfDue, 60 * 60 * 1000).unref();
 }
@@ -804,7 +878,7 @@ function createWindow() {
   /* A crashed page loses its tabs, so drop the connections too. */
   win.webContents.on('render-process-gone', () => { for (const id of [...tabs.keys()]) closeTab(id); });
   win.on('close', (e) => {
-    if (closeConfirmed || (!isBusy() && !edits.list().length)) return;
+    if (closeConfirmed || (!isBusy() && !edits.list().length && !closing.size && !localTabs().some((t) => t.session.hasProcesses()))) return;
     e.preventDefault();
     if (asking) return;
     asking = true;
@@ -840,7 +914,7 @@ if (!app.requestSingleInstanceLock()) {
     /* The Linux "basic_text" backend is not real encryption, so treat it as unavailable. */
     const cipher = {
       isEncryptionAvailable: () => safeStorage.isEncryptionAvailable() &&
-        !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+        !(process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())),
       encryptString: (s) => safeStorage.encryptString(s),
       decryptString: (b) => safeStorage.decryptString(b),
     };
@@ -869,4 +943,8 @@ if (!app.requestSingleInstanceLock()) {
     win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   });
   app.on('window-all-closed', () => app.quit());
+  /* Whatever way the program ends, no shell of a local terminal stays behind. */
+  app.on('will-quit', () => {
+    for (const session of [...localTabs().map((t) => t.session), ...closing]) session.endNow();
+  });
 }

@@ -33,7 +33,18 @@ const Tabs = (() => {
   async function open(serverId) {
     let opened;
     try { opened = await api.openSession(serverId); } catch (e) { return toast(e.message); }
-    const { tabId, server } = opened;
+    return add(opened.tabId, opened.server.name, serverId, null);
+  }
+
+  /* A terminal on this computer. Without an id the one used last is opened. */
+  async function openLocal(shellId = null) {
+    let opened;
+    try { opened = await api.openLocalTerminal(shellId); } catch (e) { return toast(e.message); }
+    return add(opened.tabId, opened.server.name, null, opened.shell);
+  }
+
+  /* shell: null for a server, {id, kind, name} for a local terminal. */
+  function add(tabId, title, serverId, shell) {
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
       fontSize: App.settings.fontSize,
@@ -50,18 +61,18 @@ const Tabs = (() => {
     term.loadAddon(search);
     const host = el('div', { class: 'term-host' });
     const message = el('span');
-    const reconnect = el('button', { class: 'primary', text: 'Reconnect', onclick: () => doReconnect(tabId) });
+    const reconnect = el('button', { class: 'primary', text: shell ? 'Restart' : 'Reconnect', onclick: () => doReconnect(tabId) });
     const bar = el('div', { class: 'term-status', hidden: true }, message, reconnect);
     const pane = el('div', { class: 'term-pane', 'data-tab': tabId }, host, bar);
     $('#terminals').append(pane);
-    const tab = { id: tabId, serverId, title: server.name, term, fit, search, pane, host, bar, message, reconnect, status: 'connecting', note: '', files: null };
+    const tab = { id: tabId, serverId, shell, title, term, fit, search, pane, host, bar, message, reconnect, status: 'connecting', note: '', files: null };
     tabs.set(tabId, tab);
     order.push(tabId);
     term.open(host);
 
     term.onData((d) => {
       api.input(tabId, d);
-      if (d.includes('\r')) Files.terminalEnter(tab);
+      if (d.includes('\r')) (tab.shell ? Local : Files).terminalEnter(tab);
     });
     term.onBinary((d) => api.inputBinary(tabId, d));
     const sendSize = throttled(RESIZE_EVERY, () => api.resize(tabId, term.cols, term.rows));
@@ -92,16 +103,23 @@ const Tabs = (() => {
     renderTabs();
     renderEmpty();
     const tab = current();
+    /* A local tab has its own arrangement of panels. */
+    App.relayout();
     if (tab) { refit(tab); tab.term.focus(); }
     closeFind();
-    Files.show(tab);
+    Files.show(tab?.shell ? null : tab);
     Local.show(tab);
   }
+
+  const statusOf = (t) => {
+    const [glyph, label] = STATUS[t.status];
+    return [glyph, t.shell ? { Connecting: 'Starting', Connected: 'Running', Disconnected: 'Ended', Error: 'Error' }[label] : label];
+  };
 
   function renderTabs() {
     $('#tabs').replaceChildren(...order.map((id) => {
       const t = tabs.get(id);
-      const [glyph, label] = STATUS[t.status];
+      const [glyph, label] = statusOf(t);
       return el('div', {
         class: `tab ${t.status}${id === active ? ' active' : ''}`,
         role: 'tab',
@@ -122,8 +140,8 @@ const Tabs = (() => {
   function renderRail() {
     $('#rail-servers').replaceChildren(...order.map((id) => tabs.get(id)).filter((t) => t.status === 'connected').map((t) => el('button', {
       class: `tool${t.id === active ? ' active' : ''}`,
-      title: `${t.title} (Connected)`,
-      'aria-label': `${t.title} (Connected)`,
+      title: `${t.title} (${statusOf(t)[1]})`,
+      'aria-label': `${t.title} (${statusOf(t)[1]})`,
       text: [...t.title][0].toUpperCase(),
       onclick: () => activate(t.id),
     })));
@@ -133,13 +151,16 @@ const Tabs = (() => {
     const box = $('#empty');
     box.hidden = tabs.size > 0;
     if (box.hidden) return;
+    const local = el('button', { text: 'Open a local terminal', title: 'A terminal on this computer (Ctrl+Shift+T)', onclick: () => openLocal() });
     if (Sidebar.count()) {
-      box.replaceChildren(el('h1', { text: 'No open sessions' }), el('p', { text: 'Double-click a server in the list to connect.' }));
+      box.replaceChildren(el('h1', { text: 'No open sessions' }), el('p', { text: 'Double-click a server in the list to connect.' }),
+        el('div', { class: 'inline' }, local));
     } else {
-      const importButton = el('button', { class: 'primary', text: 'Import from PuTTY / MTPuTTY', onclick: (e) => Sidebar.importMenu(e.currentTarget) });
+      const sources = App.info.platform === 'win32' ? 'PuTTY / MTPuTTY' : 'MTPuTTY';
+      const importButton = el('button', { class: 'primary', text: `Import from ${sources}`, onclick: (e) => Sidebar.importMenu(e.currentTarget) });
       box.replaceChildren(el('h1', { text: 'Add your first server' }),
         el('p', { text: 'Terminal and files share one sign-in.' }),
-        el('div', { class: 'inline' }, importButton, el('button', { text: 'Add server', onclick: () => Sidebar.edit(null) })));
+        el('div', { class: 'inline' }, importButton, el('button', { text: 'Add server', onclick: () => Sidebar.edit(null) }), local));
     }
   }
 
@@ -154,10 +175,11 @@ const Tabs = (() => {
     tab.bar.hidden = !ended && !working;
     tab.reconnect.hidden = !ended;
     tab.bar.classList.toggle('error', status === 'error');
-    tab.message.textContent = `${status === 'error' ? '⚠' : working ? '◌' : '○'} ${note || 'Disconnected'}`;
+    tab.message.textContent = `${status === 'error' ? '⚠' : working ? '◌' : '○'} ${note || (tab.shell ? 'Process ended' : 'Disconnected')}`;
     renderTabs();
     refit(tab);
-    Files.onStatus(tab);
+    if (tab.shell) Local.onStatus(tab);
+    else Files.onStatus(tab);
     if (status === 'connected' && id === active && !document.querySelector('dialog')) tab.term.focus();
   }
 
@@ -171,7 +193,7 @@ const Tabs = (() => {
     if (!tab || tab.status === 'connecting' || tab.status === 'connected') return;
     /* Leaving the alternate screen also moves the cursor, so only do it when in it. */
     const leave = tab.term.buffer.active.type === 'alternate' ? '\x1b[?1049l' : '';
-    tab.term.write(`${leave}${RESET_MODES}\r\n\x1b[2m--- reconnecting ---\x1b[0m\r\n`, () => {
+    tab.term.write(`${leave}${RESET_MODES}\r\n\x1b[2m--- ${tab.shell ? 'restarting' : 'reconnecting'} ---\x1b[0m\r\n`, () => {
       tab.bar.hidden = true;
       refit(tab);
       tab.term.focus();
@@ -186,7 +208,14 @@ const Tabs = (() => {
     const installing = tab.status === 'connecting' && tab.note.startsWith('Installing');
     const busy = Transfers.busy(id);
     const unsaved = await api.unsavedEdits(id).catch(() => 0);
-    if (busy || unsaved || installing || tab.status === 'connected') {
+    /* A local terminal is only asked about when something would be cut off. */
+    const running = tab.shell ? await api.terminalBusy(id).catch(() => true) : false;
+    if (running) {
+      const text = tab.shell.kind === 'wsl'
+        ? 'Programs inside the distribution cannot be checked from here. Closing the tab ends the terminal and what runs in it.'
+        : 'A program is still running in this terminal. Closing the tab ends it.';
+      if (!(await confirmBox(`Close "${tab.title}"?`, [el('p', { text })], 'Close tab', true))) { tab.closing = false; return; }
+    } else if (!tab.shell && (busy || unsaved || installing || tab.status === 'connected')) {
       const lines = [];
       if (unsaved) lines.push(`${unsaved} edited file${unsaved === 1 ? ' is' : 's are'} not uploaded. The local cop${unsaved === 1 ? 'y is' : 'ies are'} kept.`);
       if (busy) lines.push('File transfers are still running and will be cancelled.');
@@ -264,5 +293,5 @@ const Tabs = (() => {
     for (const t of tabs.values()) { t.term.options.fontSize = size; refit(t); }
   }
 
-  return { open, activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
+  return { open, openLocal, activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
 })();

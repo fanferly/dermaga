@@ -26,7 +26,12 @@ App.save = async (patch) => {
   const clamp = (v, { min, max }) => Math.min(max, Math.max(min, v));
   /* Which panel is in front when the window is too narrow for both. */
   let side = 'local';
-  App.localMode = () => !!(App.settings.panelOpen && App.settings.localOpen);
+  /* A local terminal has This PC where a server tab has the server panel. */
+  App.localTab = () => !!Tabs.current()?.shell;
+  /* This PC beside the server, below the terminal. */
+  App.localMode = () => !!(App.settings.panelOpen && App.settings.localOpen) && !App.localTab();
+  App.showsLocal = () => App.localMode() || (App.localTab() && !!App.settings.panelOpen);
+  App.relayout = () => applyLayout();
 
   function applyLayout() {
     const s = App.settings;
@@ -38,6 +43,7 @@ App.save = async (patch) => {
     const local = App.localMode();
     const narrow = local && innerWidth < NARROW;
     box.classList.toggle('local', local);
+    box.classList.toggle('localtab', App.localTab());
     box.classList.toggle('narrow', narrow);
     /* In a narrow window the bar between the panels holds the two tabs instead. */
     const gutter = $('#gutter');
@@ -206,6 +212,25 @@ App.save = async (patch) => {
     }).catch((e) => toast(e.message));
     return el('details', { class: 'startup' }, el('summary', { text: 'Startup times' }), table, copy);
   }
+
+  /* The "+" beside the tabs: the shells of this computer, and a new server. */
+  async function newMenu(anchor) {
+    const found = await api.localShells().catch((e) => { toast(e.message); return { shells: [], default: null }; });
+    const box = anchor.getBoundingClientRect();
+    const pinned = App.settings.pinLocal;
+    popupMenu(box.left, box.bottom + 4, [
+      ...found.shells.map((s) => ({ label: s.name, key: s.id === found.default ? 'Ctrl+Shift+T' : '', run: () => Tabs.openLocal(s.id) })),
+      ...(found.shells.length ? [null] : []),
+      { label: 'Add server…', run: () => Sidebar.edit(null) },
+      { label: pinned ? 'Unpin This PC from the sidebar' : 'Pin This PC to the sidebar', run: () => guard(App.pinLocal(!pinned)) },
+    ]);
+    $('#menu button')?.focus();
+  }
+
+  App.pinLocal = async (pinLocal) => {
+    await App.save({ pinLocal });
+    Sidebar.render();
+  };
 
   function about() {
     const result = el('span', { role: 'status' });
@@ -380,7 +405,7 @@ App.save = async (patch) => {
   function shortcuts(e) {
     if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog')) return;
     const run = e.code === 'Tab' ? () => Tabs.cycle(e.shiftKey ? -1 : 1) : e.shiftKey && {
-      KeyT: () => Sidebar.edit(null),
+      KeyT: () => Tabs.openLocal(),
       KeyW: () => { const t = Tabs.current(); if (t) Tabs.close(t.id); },
       KeyF: Tabs.openFind,
       KeyE: togglePanel,
@@ -470,10 +495,10 @@ App.save = async (patch) => {
             const wanted = innerWidth - e.clientX;
             collapse = wanted < PANEL.min - PAST;
             App.settings.panelWidth = collapse ? width : clamp(wanted, PANEL);
-            $('#panel').classList.toggle('will-collapse', collapse);
+            for (const p of [$('#panel'), $('#localpanel')]) p.classList.toggle('will-collapse', collapse);
           },
           end: () => {
-            $('#panel').classList.remove('will-collapse');
+            for (const p of [$('#panel'), $('#localpanel')]) p.classList.remove('will-collapse');
             App.save({ panelWidth: App.settings.panelWidth });
             if (collapse) togglePanel();
           },
@@ -556,6 +581,7 @@ App.save = async (patch) => {
     }
     $('#search').addEventListener('input', Sidebar.render);
     $('#btn-add').addEventListener('click', () => Sidebar.edit(null));
+    $('#btn-new').addEventListener('click', (e) => newMenu(e.currentTarget));
     $('#btn-folder').addEventListener('click', () => Sidebar.newFolder());
     $('#btn-import').addEventListener('click', (e) => Sidebar.importMenu(e.currentTarget));
     $('#btn-about').addEventListener('click', about);

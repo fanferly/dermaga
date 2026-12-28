@@ -3,7 +3,7 @@
 'use strict';
 /* The bar at the bottom with files being edited and long work on the server. */
 const Editing = (() => {
-  const EDITORS = { 'notepad++': 'Notepad++', notepad: 'Notepad' };
+  const EDITORS = { 'notepad++': 'Notepad++', notepad: 'Notepad', gedit: 'gedit', 'gnome-text-editor': 'Text Editor', kate: 'Kate', mousepad: 'Mousepad', code: 'Visual Studio Code' };
 
   /* "Edit with", shared by both file panels. run(choice) opens the file. */
   async function editWith(x, y, run) {
@@ -18,7 +18,8 @@ const Editing = (() => {
 
   async function defaultEditor() {
     const info = await api.editors();
-    const options = [['auto', 'Automatic (Notepad++ if installed, otherwise Notepad)'],
+    const auto = App.info.platform === 'win32' ? 'Automatic (Notepad++ if installed, otherwise Notepad)' : 'Automatic (the first editor found)';
+    const options = [['auto', auto],
       ...info.available.map((id) => [id, EDITORS[id]]),
       ...(info.custom ? [['custom', `Chosen program: ${info.custom}`]] : []),
       ['choose', 'Choose another program…']];
