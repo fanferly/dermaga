@@ -137,7 +137,7 @@ const Files = (() => {
     showPath($('#path'), ready ? s.path : '');
     for (const b of document.querySelectorAll('#panel .panel-tools button')) {
       const act = b.dataset.act;
-      b.disabled = act !== 'hidden' && act !== 'follow' && act !== 'local' && (!tab || tab.status !== 'connected' || (!ready && act !== 'refresh' && act !== 'home'));
+      b.disabled = act !== 'hidden' && act !== 'follow' && act !== 'local' && act !== 'collapse' && (!tab || tab.status !== 'connected' || (!ready && act !== 'refresh' && act !== 'home'));
     }
     $('[data-act=hidden]').setAttribute('aria-pressed', String(!!App.settings.showHidden));
     renderFollow();
@@ -278,6 +278,7 @@ const Files = (() => {
       return render();
     }
     if (action === 'local') return App.toggleLocal();
+    if (action === 'collapse') return App.togglePanel();
     if (action === 'follow') {
       await App.save({ followTerminal: !App.settings.followTerminal });
       if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.status === 'connected') prime(t);

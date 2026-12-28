@@ -14,6 +14,21 @@ const Tabs = (() => {
   };
 
   const current = () => tabs.get(active) || null;
+  /* The server hears about a new size at once, then at most this often while a bar is dragged. */
+  const RESIZE_EVERY = 120;
+  function throttled(wait, send) {
+    let timer = null;
+    let again = false;
+    const run = () => {
+      if (timer) { again = true; return; }
+      send();
+      timer = setTimeout(() => {
+        timer = null;
+        if (again) { again = false; run(); }
+      }, wait);
+    };
+    return run;
+  }
 
   async function open(serverId) {
     let opened;
@@ -49,7 +64,8 @@ const Tabs = (() => {
       if (d.includes('\r')) Files.terminalEnter(tab);
     });
     term.onBinary((d) => api.inputBinary(tabId, d));
-    term.onResize(({ cols, rows }) => api.resize(tabId, cols, rows));
+    const sendSize = throttled(RESIZE_EVERY, () => api.resize(tabId, term.cols, term.rows));
+    term.onResize(sendSize);
     new ResizeObserver(() => refit(tab)).observe(host);
     host.addEventListener('mouseup', (e) => {
       if (e.button === 0) setTimeout(() => { if (term.hasSelection()) api.writeClipboard(term.getSelection()); }, 0);
@@ -99,6 +115,18 @@ const Tabs = (() => {
       el('button', { class: 'icon', title: 'Close tab (Ctrl+Shift+W)', 'aria-label': 'Close tab', text: '✕', onclick: () => close(id) }));
     }));
     $('#tabs .tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    renderRail();
+  }
+
+  /* What the collapsed sidebar still says: which servers are connected. */
+  function renderRail() {
+    $('#rail-servers').replaceChildren(...order.map((id) => tabs.get(id)).filter((t) => t.status === 'connected').map((t) => el('button', {
+      class: `tool${t.id === active ? ' active' : ''}`,
+      title: `${t.title} (Connected)`,
+      'aria-label': `${t.title} (Connected)`,
+      text: [...t.title][0].toUpperCase(),
+      onclick: () => activate(t.id),
+    })));
   }
 
   function renderEmpty() {

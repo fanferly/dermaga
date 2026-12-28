@@ -16,6 +16,14 @@ App.save = async (patch) => {
   const PANELS_MIN = 330;
   const PANELS_MIN_STACKED = 250;
   const TERM_MIN = 90;
+  /* Widths of the side bars: smallest, largest and the width when nothing was chosen. */
+  const SIDEBAR = { min: 160, max: 480, default: 240, rail: 40 };
+  const PANEL = { min: 280, max: 900, default: 380 };
+  const SPLIT = { min: 0.25, max: 0.75, default: 0.5 };
+  const TERM_DEFAULT = 260;
+  /* Dragged this far below its smallest width, a side bar collapses. */
+  const PAST = 60;
+  const clamp = (v, { min, max }) => Math.min(max, Math.max(min, v));
   /* Which panel is in front when the window is too narrow for both. */
   let side = 'local';
   App.localMode = () => !!(App.settings.panelOpen && App.settings.localOpen);
@@ -23,12 +31,18 @@ App.save = async (patch) => {
   function applyLayout() {
     const s = App.settings;
     const root = document.documentElement.style;
-    root.setProperty('--sidebar', `${s.sidebarWidth}px`);
+    const sidebar = s.sidebarCollapsed ? SIDEBAR.rail : s.sidebarWidth;
+    root.setProperty('--sidebar', `${sidebar}px`);
     const box = $('#app');
+    box.classList.toggle('side-collapsed', !!s.sidebarCollapsed);
     const local = App.localMode();
     const narrow = local && innerWidth < NARROW;
     box.classList.toggle('local', local);
     box.classList.toggle('narrow', narrow);
+    /* In a narrow window the bar between the panels holds the two tabs instead. */
+    const gutter = $('#gutter');
+    if (narrow) { gutter.removeAttribute('tabindex'); gutter.removeAttribute('role'); }
+    else { gutter.tabIndex = 0; gutter.setAttribute('role', 'separator'); gutter.setAttribute('aria-orientation', 'vertical'); gutter.setAttribute('aria-label', 'Width of the two file panels'); }
     box.classList.toggle('show-local', side === 'local');
     $('[data-act=local]').setAttribute('aria-pressed', String(!!s.localOpen));
     $('#tab-local').setAttribute('aria-pressed', String(side === 'local'));
@@ -42,10 +56,18 @@ App.save = async (patch) => {
     root.setProperty('--split-a', `${s.localSplit}fr`);
     root.setProperty('--split-b', `${1 - s.localSplit}fr`);
     /* The terminal always keeps a usable width. */
-    const max = Math.max(280, innerWidth - s.sidebarWidth - 360);
+    const max = Math.max(PANEL.min, innerWidth - sidebar - 360);
     root.setProperty('--panel', `${Math.min(s.panelWidth, max)}px`);
     $('#app').classList.toggle('no-panel', !s.panelOpen);
     $('#btn-panel').setAttribute('aria-pressed', String(s.panelOpen));
+    const values = [['.splitter[data-side=left]', sidebar, SIDEBAR.rail, SIDEBAR.max], ['.splitter[data-side=right]', Math.min(s.panelWidth, max), PANEL.min, PANEL.max],
+      ['#gutter', Math.round(s.localSplit * 100), SPLIT.min * 100, SPLIT.max * 100], ['#hsplit', height, 0, Math.max(0, room)]];
+    for (const [selector, now, min, most] of values) {
+      const bar = $(selector);
+      bar.setAttribute('aria-valuenow', String(Math.round(now)));
+      bar.setAttribute('aria-valuemin', String(min));
+      bar.setAttribute('aria-valuemax', String(Math.round(most)));
+    }
     App.syncTransfer();
   }
 
@@ -86,6 +108,16 @@ App.save = async (patch) => {
     if (App.settings.panelOpen) { Files.ensureLoaded(); Local.show(Tabs.current()); }
     else Tabs.current()?.term.focus();
   }
+  App.togglePanel = togglePanel;
+
+  async function toggleSidebar() {
+    const collapsed = !App.settings.sidebarCollapsed;
+    const inside = $('#sidebar').contains(document.activeElement);
+    await App.save({ sidebarCollapsed: collapsed });
+    applyLayout();
+    /* The focused button may just have been hidden. */
+    if (inside) (collapsed ? $('#btn-expand') : $('#btn-collapse')).focus();
+  }
 
   App.toggleLocal = async () => {
     await App.save({ localOpen: !App.settings.localOpen });
@@ -93,58 +125,15 @@ App.save = async (patch) => {
     Local.show(Tabs.current());
   };
 
-  let expanded = 260;
-  async function setTerminalHeight(termHeight) {
-    await App.save({ termHeight });
+  App.expandTerminal = async () => {
+    if (!App.localMode() || App.settings.termHeight >= 80) return;
+    await App.save({ termHeight: TERM_DEFAULT });
     applyLayout();
-  }
-  App.expandTerminal = () => { if (App.localMode() && App.settings.termHeight < 80) setTerminalHeight(expanded); };
+  };
 
   function showSide(next) {
     side = next;
     applyLayout();
-  }
-
-  function horizontalSplitter() {
-    const bar = $('#hsplit');
-    bar.addEventListener('pointerdown', (e) => {
-      bar.setPointerCapture(e.pointerId);
-      const move = (ev) => {
-        const height = ev.clientY - $('#app').getBoundingClientRect().top - TABBAR;
-        const max = $('#app').clientHeight - TABBAR - 4 - PANELS_MIN;
-        /* Close to the top snaps shut. */
-        App.settings.termHeight = height < 40 ? 0 : Math.round(Math.min(height, max));
-        applyLayout();
-      };
-      const up = () => {
-        bar.removeEventListener('pointermove', move);
-        App.save({ termHeight: App.settings.termHeight });
-      };
-      bar.addEventListener('pointermove', move);
-      bar.addEventListener('pointerup', up, { once: true });
-    });
-    bar.addEventListener('dblclick', () => {
-      if (App.settings.termHeight > 0) { expanded = App.settings.termHeight; setTerminalHeight(0); }
-      else setTerminalHeight(expanded);
-    });
-    /* Dragging the gutter between the panels changes their widths. */
-    const gutter = $('#gutter');
-    gutter.addEventListener('pointerdown', (e) => {
-      if (e.target !== gutter || $('#app').classList.contains('narrow')) return;
-      gutter.setPointerCapture(e.pointerId);
-      const move = (ev) => {
-        const from = $('#localpanel').getBoundingClientRect().left;
-        const to = $('#panel').getBoundingClientRect().right;
-        App.settings.localSplit = Math.min(0.75, Math.max(0.25, (ev.clientX - from) / (to - from)));
-        applyLayout();
-      };
-      const up = () => {
-        gutter.removeEventListener('pointermove', move);
-        App.save({ localSplit: App.settings.localSplit });
-      };
-      gutter.addEventListener('pointermove', move);
-      gutter.addEventListener('pointerup', up, { once: true });
-    });
   }
 
   function fontSize(step) {
@@ -314,6 +303,7 @@ App.save = async (patch) => {
       KeyW: () => { const t = Tabs.current(); if (t) Tabs.close(t.id); },
       KeyF: Tabs.openFind,
       KeyE: togglePanel,
+      KeyB: toggleSidebar,
       KeyC: document.activeElement?.closest('.term-pane') ? Tabs.copySelection : null,
       KeyV: document.activeElement?.closest('.term-pane') ? Tabs.pasteClipboard : null,
     }[e.code];
@@ -323,23 +313,127 @@ App.save = async (patch) => {
     if (!e.repeat) run();
   }
 
+  /*
+   * One bar. start() is called on press and returns { move(event), end() }; keys are the
+   * arrow keys with the step they stand for; reset() is the double click.
+   */
+  function splitter(bar, { axis = 'col', enabled = () => true, start, keys, reset }) {
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target !== bar || !enabled()) return;
+      /* No text selection and no rubber band in the list beside the bar. */
+      e.preventDefault();
+      const drag = start();
+      const begin = axis === 'col' ? e.clientX : e.clientY;
+      let moved = false;
+      bar.setPointerCapture(e.pointerId);
+      document.body.classList.add(`resizing-${axis}`);
+      const move = (ev) => {
+        /* A press with a little shake is still a click, and two of them a double click. */
+        if (!moved && Math.abs((axis === 'col' ? ev.clientX : ev.clientY) - begin) < 3) return;
+        moved = true;
+        drag.move(ev);
+        applyLayout();
+      };
+      const done = () => {
+        bar.removeEventListener('pointermove', move);
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) bar.removeEventListener(type, done);
+        document.body.classList.remove(`resizing-${axis}`);
+        if (moved) drag.end();
+      };
+      bar.addEventListener('pointermove', move);
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) bar.addEventListener(type, done);
+    });
+    bar.addEventListener('dblclick', (e) => { if (e.target === bar && enabled()) reset(); });
+    bar.addEventListener('keydown', (e) => {
+      const step = keys[e.key];
+      if (!step || e.ctrlKey || e.altKey || e.metaKey || !enabled()) return;
+      e.preventDefault();
+      step(e.shiftKey ? 5 : 1);
+    });
+  }
+
+  const set = async (patch) => {
+    await App.save(patch);
+    applyLayout();
+  };
+
   function splitters() {
-    for (const bar of document.querySelectorAll('.splitter')) {
-      bar.addEventListener('pointerdown', (e) => {
-        const left = bar.dataset.side === 'left';
-        bar.setPointerCapture(e.pointerId);
-        const move = (ev) => {
-          if (left) App.settings.sidebarWidth = Math.min(480, Math.max(160, ev.clientX));
-          else App.settings.panelWidth = Math.min(900, Math.max(280, innerWidth - ev.clientX));
-          applyLayout();
+    const left = $('.splitter[data-side=left]');
+    const right = $('.splitter[data-side=right]');
+    splitter(left, {
+      start: () => {
+        const width = App.settings.sidebarWidth;
+        return {
+          move: (e) => {
+            const collapsed = e.clientX < SIDEBAR.min - PAST;
+            App.settings.sidebarCollapsed = collapsed;
+            /* Collapsing keeps the width it had before this drag. */
+            App.settings.sidebarWidth = collapsed ? width : clamp(e.clientX, SIDEBAR);
+          },
+          end: () => App.save({ sidebarWidth: App.settings.sidebarWidth, sidebarCollapsed: !!App.settings.sidebarCollapsed }),
         };
-        const up = () => {
-          bar.removeEventListener('pointermove', move);
-          App.save({ sidebarWidth: App.settings.sidebarWidth, panelWidth: App.settings.panelWidth });
+      },
+      keys: Object.fromEntries([['ArrowLeft', -10], ['ArrowRight', 10]].map(([key, by]) => [key, (times) => {
+        if (App.settings.sidebarCollapsed) return by > 0 ? set({ sidebarCollapsed: false }) : undefined;
+        return set({ sidebarWidth: clamp(App.settings.sidebarWidth + by * times, SIDEBAR) });
+      }])),
+      reset: () => set({ sidebarWidth: SIDEBAR.default, sidebarCollapsed: false }),
+    });
+
+    splitter(right, {
+      start: () => {
+        const width = App.settings.panelWidth;
+        let collapse = false;
+        return {
+          move: (e) => {
+            const wanted = innerWidth - e.clientX;
+            collapse = wanted < PANEL.min - PAST;
+            App.settings.panelWidth = collapse ? width : clamp(wanted, PANEL);
+            $('#panel').classList.toggle('will-collapse', collapse);
+          },
+          end: () => {
+            $('#panel').classList.remove('will-collapse');
+            App.save({ panelWidth: App.settings.panelWidth });
+            if (collapse) togglePanel();
+          },
         };
-        bar.addEventListener('pointermove', move);
-        bar.addEventListener('pointerup', up, { once: true });
-      });
+      },
+      keys: Object.fromEntries([['ArrowLeft', 10], ['ArrowRight', -10]].map(([key, by]) => [key, (times) => set({ panelWidth: clamp(App.settings.panelWidth + by * times, PANEL) })])),
+      reset: () => set({ panelWidth: PANEL.default }),
+    });
+
+    splitter($('#gutter'), {
+      enabled: () => !$('#app').classList.contains('narrow'),
+      start: () => ({
+        move: (e) => {
+          const from = $('#localpanel').getBoundingClientRect().left;
+          const to = $('#panel').getBoundingClientRect().right;
+          App.settings.localSplit = clamp((e.clientX - from) / (to - from), SPLIT);
+        },
+        end: () => App.save({ localSplit: App.settings.localSplit }),
+      }),
+      keys: Object.fromEntries([['ArrowLeft', -0.02], ['ArrowRight', 0.02]].map(([key, by]) => [key, (times) => set({ localSplit: clamp(App.settings.localSplit + by * times, SPLIT) })])),
+      reset: () => set({ localSplit: SPLIT.default }),
+    });
+
+    const tallest = () => $('#app').clientHeight - TABBAR - 4 - PANELS_MIN;
+    const taller = (by) => (times) => set({ termHeight: Math.round(Math.max(0, Math.min(tallest(), App.settings.termHeight + by * times))) });
+    splitter($('#hsplit'), {
+      axis: 'row',
+      start: () => ({
+        move: (e) => {
+          const height = e.clientY - $('#app').getBoundingClientRect().top - TABBAR;
+          /* Close to the top snaps shut. */
+          App.settings.termHeight = height < 40 ? 0 : Math.round(Math.min(height, tallest()));
+        },
+        end: () => App.save({ termHeight: App.settings.termHeight }),
+      }),
+      keys: { ArrowUp: taller(-10), ArrowLeft: taller(-10), ArrowDown: taller(10), ArrowRight: taller(10) },
+      reset: () => set({ termHeight: TERM_DEFAULT }),
+    });
+    for (const [bar, text] of [[left, 'Sidebar width'], [right, 'File panel width'], [$('#gutter'), 'Width of the two file panels'], [$('#hsplit'), 'Terminal height']]) {
+      bar.title = `${text}: drag, or use the arrow keys; double-click for the default`;
+      bar.setAttribute('aria-description', bar.title);
     }
   }
 
@@ -362,7 +456,6 @@ App.save = async (patch) => {
     App.syncTransfer();
     Transfers.init();
     splitters();
-    horizontalSplitter();
     addEventListener('resize', applyLayout);
     /* The bars at the bottom change the height that is left. */
     new ResizeObserver(applyLayout).observe($('#app'));
@@ -384,6 +477,8 @@ App.save = async (patch) => {
     $('#btn-import').addEventListener('click', (e) => Sidebar.importMenu(e.currentTarget));
     $('#btn-about').addEventListener('click', about);
     $('#btn-panel').addEventListener('click', togglePanel);
+    $('#btn-collapse').addEventListener('click', toggleSidebar);
+    $('#btn-expand').addEventListener('click', toggleSidebar);
     $('#btn-find').addEventListener('click', Tabs.openFind);
     $('#btn-smaller').addEventListener('click', () => fontSize(-1));
     $('#btn-larger').addEventListener('click', () => fontSize(1));

@@ -102,7 +102,8 @@ function cleanServer(input) {
 }
 
 const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 240, panelWidth: 380, panelOpen: true, showHidden: false, followTerminal: true, lastDownloadDir: '',
-  localOpen: false, localShowHidden: false, localSplit: 0.5, termHeight: 260, lastLocalDir: '', localDirs: {}, editor: 'auto', editorPath: '' };
+  localOpen: false, localShowHidden: false, localSplit: 0.5, termHeight: 260, lastLocalDir: '', localDirs: {}, editor: 'auto', editorPath: '',
+  sidebarCollapsed: false, updateCheck: true, lastUpdateCheck: 0, skippedVersion: '', lastUpdateDir: '' };
 
 function createStore(dir, notify) {
   const serversFile = path.join(dir, 'servers.json');
@@ -202,8 +203,9 @@ function createStore(dir, notify) {
       num('panelWidth', 280, 900);
       num('termHeight', 0, 4000);
       if (Number.isFinite(patch.localSplit)) settings.localSplit = Math.min(0.75, Math.max(0.25, patch.localSplit));
-      for (const k of ['panelOpen', 'showHidden', 'followTerminal', 'localOpen', 'localShowHidden']) if (typeof patch[k] === 'boolean') settings[k] = patch[k];
-      for (const k of ['lastDownloadDir', 'lastLocalDir', 'editorPath']) if (typeof patch[k] === 'string') settings[k] = patch[k];
+      for (const k of ['panelOpen', 'showHidden', 'followTerminal', 'localOpen', 'localShowHidden', 'sidebarCollapsed', 'updateCheck']) if (typeof patch[k] === 'boolean') settings[k] = patch[k];
+      if (Number.isFinite(patch.lastUpdateCheck)) settings.lastUpdateCheck = patch.lastUpdateCheck;
+      for (const k of ['lastDownloadDir', 'lastLocalDir', 'editorPath', 'skippedVersion', 'lastUpdateDir']) if (typeof patch[k] === 'string') settings[k] = patch[k];
       if (['auto', 'notepad++', 'notepad', 'custom'].includes(patch.editor)) settings.editor = patch.editor;
       if (isObject(patch.localDirs)) settings.localDirs = { ...patch.localDirs };
       writeJson(settingsFile, settings);

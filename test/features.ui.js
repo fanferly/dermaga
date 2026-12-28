@@ -329,7 +329,7 @@ module.exports = async (ctx) => {
     await page().click('#transfer-clear');
   });
 
-  await step('terminal height: drag, collapse by double click, find brings it back', async () => {
+  await step('terminal height: drag, double click for the default, drag shut, find brings it back', async () => {
     const height = () => page().evaluate(() => document.querySelector('#center').getBoundingClientRect().height);
     const bar = await page().locator('#hsplit').boundingBox();
     await page().mouse.move(bar.x + 200, bar.y + 2);
@@ -339,6 +339,12 @@ module.exports = async (ctx) => {
     assert.ok(Math.abs((await height()) - (bar.y - 80)) < 6);
     await until(() => settings().termHeight < 260, 'saved');
     await page().dblclick('#hsplit');
+    await until(() => settings().termHeight === 260, 'the default height');
+    const again = await page().locator('#hsplit').boundingBox();
+    await page().mouse.move(again.x + 200, again.y + 2);
+    await page().mouse.down();
+    await page().mouse.move(again.x + 200, 20, { steps: 5 });
+    await page().mouse.up();
     await until(async () => (await height()) <= 37, 'collapsed');
     await shot('v08-terminal-collapsed');
     await page().keyboard.press('Control+Shift+F');
