@@ -12,6 +12,8 @@ SSH terminal and SFTP file manager in one window, for Windows. One sign-in per s
 - Edit server files in your own editor; each save is uploaded. Files on this PC open in the same editor.
 - The file panel can follow the folder of the terminal (Linux servers).
 - WSL distributions work as connections, with no password and no open port.
+- Resizable panels; the server list and the file panel can be collapsed.
+- Says when a newer version is out; nothing is installed without your click.
 
 ## Download
 
@@ -31,6 +33,36 @@ The files are not code-signed, so SmartScreen may show a warning the first time.
 - A server with SSH; the file panel needs SFTP.
 - For WSL connections, `openssh-server` inside the distribution. For Debian and Ubuntu the app offers to install it, and asks first.
 
+## Updates
+
+The installed app looks for a newer version a few seconds after its window appears, at most once a day. It asks `https://api.github.com/repos/fanferly/lumiera-releases/releases` for the list of releases. No data about you, your servers or your files is sent; GitHub sees an ordinary request from your network address, as for any web page, and applies its own privacy statement.
+
+To switch it off, open About and untick **Check for updates automatically**. **Check for updates** there asks at any time. A copy run from source does not check by itself.
+
+When there is a newer version, a bar offers **What's new**, **Update**, **Later** and **Skip this version**:
+
+- Installed copy: Update downloads the installer from that release, checks its size and its SHA-256 against `SHA256SUMS.txt`, asks before closing open sessions, then installs and starts the app again. Downloads go over HTTPS to GitHub only.
+- Portable copy: Update opens the release page in your browser.
+
+The checksum catches a damaged or swapped download, but it comes from the same release as the installer, and the files are not code-signed: it is no protection if the release account itself is taken over.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Shift+T | Add server |
+| Ctrl+Shift+W | Close tab |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |
+| Ctrl+Shift+F | Find in the terminal |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste in the terminal |
+| Ctrl+Shift+B | Collapse or expand the server list |
+| Ctrl+Shift+E | Show or hide the file panel |
+| Enter, Backspace | Open; up one folder (file lists) |
+| F2, F4, F5, Del | Rename, edit, refresh, delete (file lists) |
+| Shift+F5, Shift+F6 | Duplicate, move on the server |
+
+A bar between two areas can be dragged, moved with the arrow keys once it has the focus (Tab), and double-clicked for its default size.
+
 ## Passwords and host keys
 
 - Saving a password or key passphrase is optional. Saved ones are encrypted with Electron `safeStorage` (Windows DPAPI, tied to your Windows account) and kept in `%APPDATA%\Dermaga\secrets.json`. If encryption is not available, nothing is saved; there is no plain text fallback.
@@ -44,7 +76,9 @@ Data is kept in `%APPDATA%\Dermaga\`. To report a security problem, see [SECURIT
 
 ## Known limits
 
-- No split terminal, SSH agent, jump host, port forwarding or auto-update.
+- No split terminal, SSH agent, jump host or port forwarding.
+- Updates are offered, not installed on their own; a portable copy has to be replaced by hand.
+- Starting can take long on some computers for reasons outside the app, such as virus scanning. About > Startup times shows where the time went.
 - `.ppk` keys work only in PPK version 2 format (RSA or DSS). Convert others in PuTTYgen with Conversions > Export OpenSSH key.
 - Older servers may need the "legacy algorithms" option of the connection.
 - Following the terminal folder needs Linux on the server and does not work inside `screen` or `tmux`.
@@ -63,7 +97,7 @@ npm start          # run from source
 npm run dist       # installer and zip in dist/
 ```
 
-`npm run dist` also rewrites `THIRD_PARTY_NOTICES.txt`. It works on Windows and on Linux.
+`npm run dist` also rewrites `THIRD_PARTY_NOTICES.txt`. It works on Windows and on Linux. The icons in `src/renderer/icons.js` are written by `npm run icons` from the `lucide-static` package.
 
 ## Test
 

@@ -1,7 +1,7 @@
 {
   "name": "lumiera-dermaga",
   "productName": "Dermaga",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "SSH terminal and SFTP file manager in one window",
   "author": "Lumiera",
   "private": true,
@@ -73,6 +73,9 @@
       "artifactName": "Dermaga-Setup-${version}.${ext}",
       "differentialPackage": false
     },
-    "publish": null
+    "publish": null,
+    "electronLanguages": [
+      "en-US"
+    ]
   }
 }

@@ -3,7 +3,9 @@
 'use strict';
 /*
  * Smoke test of the packaged app on Windows, with a temporary profile and invented data:
- * window, DPAPI, local panel, Recycle Bin and editing a local file. Run after "npm run dist".
+ * window, DPAPI, local panel, Recycle Bin, editing a local file, a splitter, the collapsed
+ * sidebar and the startup times of three starts. Run after "npm run dist".
+ * The update check is switched off, so nothing is asked of the internet.
  *
  * DERMAGA_EXE          the program to test (default: dist/win-unpacked/Dermaga.exe)
  * DERMAGA_FAKE_EDITOR  an .exe that appends its arguments to "<itself>.log"; by default one
@@ -57,19 +59,31 @@ function fakeEditor(dir) {
   const folder = path.join(work, 'files');
   fs.mkdirSync(profile);
   fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ updateCheck: false }));
   const password = 'smoke-test-Password-1';
   const errors = [];
   let app;
   let page;
   let failed = false;
 
+  /* What the app measured itself, and the whole wait as this script saw it. */
+  const printStartup = async (label, waited) => {
+    let info;
+    await until(async () => (info = await page.evaluate(() => window.dermaga.startupInfo())).rows.some(([name]) => name === 'Server list usable'), 'the startup times');
+    console.log(`     ${label}: ${waited} ms until the list was there, as seen from outside`);
+    console.log(info.text.split('\n').map((l) => `       ${l}`).join('\n'));
+  };
+  let waited = 0;
+
   const launch = async () => {
+    const started = Date.now();
     app = await _electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], timeout: 60000 });
     page = await app.firstWindow();
     page.setDefaultTimeout(30000);
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
-    await page.waitForSelector('#tree > *');
+    await page.waitForSelector('#tree > *', { state: 'attached' });
+    waited = Date.now() - started;
   };
   const step = async (name, fn) => {
     const start = Date.now();
@@ -97,7 +111,8 @@ function fakeEditor(dir) {
       await launch();
       const info = await page.evaluate(() => window.dermaga.info());
       assert.strictEqual(info.version, version);
-      assert.strictEqual(info.secretsAvailable, true, 'DPAPI is not available');
+      await printStartup('first start', waited);
+      assert.strictEqual(await page.evaluate(() => window.dermaga.secretsAvailable()), true, 'DPAPI is not available');
     });
 
     await step('a saved password is not stored as plain text and survives a restart', async () => {
@@ -162,6 +177,29 @@ function fakeEditor(dir) {
       }
       await sleep(2000);
       assert.ok(!fs.existsSync(marker), 'the .bat file was run');
+    });
+
+    await step('a splitter drags from beside its line; the sidebar collapses and returns', async () => {
+      const width = () => page.locator('#sidebar').evaluate((n) => Math.round(n.getBoundingClientRect().width));
+      const bar = await page.locator('.splitter[data-side=left]').boundingBox();
+      await page.mouse.move(bar.x + 7, bar.y + 300);
+      await page.mouse.down();
+      await page.mouse.move(bar.x + 67, bar.y + 300, { steps: 6 });
+      await page.mouse.up();
+      await until(async () => (await width()) > 280, 'the wider sidebar');
+      const wide = await width();
+      await page.keyboard.press('Control+Shift+B');
+      await until(async () => (await width()) === 40, 'the rail');
+      await page.locator('#btn-expand').click();
+      await until(async () => (await width()) === wide, 'the sidebar again');
+    });
+
+    await step('second and third start', async () => {
+      for (const label of ['second start', 'third start']) {
+        await app.close();
+        await launch();
+        await printStartup(label, waited);
+      }
     });
 
     await step('no errors in the window', async () => assert.deepStrictEqual(errors, []));

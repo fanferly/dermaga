@@ -95,6 +95,9 @@ jobs:
           foreach ($x in $exe, $uninstaller, (Join-Path $dir 'LICENSE'), (Join-Path $dir 'THIRD_PARTY_NOTICES.txt')) {
             if (-not (Test-Path $x)) { throw "Missing after install: $x" }
           }
+          # A test must not ask GitHub for updates.
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\installed-profile" | Out-Null
+          Set-Content "$env:RUNNER_TEMP\installed-profile\settings.json" '{"updateCheck":false}' -Encoding ascii
           $app = Start-Process $exe -ArgumentList "--user-data-dir=`"$env:RUNNER_TEMP\installed-profile`"" -PassThru
           Start-Sleep 8
           if ($app.HasExited) { throw 'The app closed by itself' }

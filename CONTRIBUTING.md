@@ -15,6 +15,8 @@
 - The window stays sandboxed. It may only call fixed functions with checked arguments, and never receives a saved password.
 - Files from a server or from this PC are never opened or run by the system.
 - Interface text is in English.
+- Toolbar buttons are icon buttons with a tooltip and an `aria-label`. Add an icon to the list in `scripts/icons.js` and run `npm run icons`.
+- Tests never ask the real GitHub API; they use a stand-in on 127.0.0.1.
 - New source files start with the same SPDX and copyright lines as the others.
 
 ## Data
