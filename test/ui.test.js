@@ -74,7 +74,8 @@ async function until(check, what, timeout = 20000) {
     page.setDefaultTimeout(15000);
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
-    await page.waitForSelector('#tree > *');
+    /* Attached is enough: the list is hidden while the sidebar is collapsed. */
+    await page.waitForSelector('#tree > *', { state: 'attached' });
   };
   const size = async (w, h) => {
     await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), [w, h]);
@@ -110,7 +111,7 @@ async function until(check, what, timeout = 20000) {
     await step('empty state, About', async () => {
       await both('01-empty');
       await page.click('#btn-about');
-      assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.3\.1\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
+      assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.4\.0\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
       await shot('02-about');
       await dialogButton('Close').click();
     });
@@ -128,7 +129,7 @@ async function until(check, what, timeout = 20000) {
     await step('add a server; without secure storage no password field is offered', async () => {
       await page.click('#btn-add');
       const dialog = page.locator('dialog');
-      const available = await page.evaluate(async () => (await window.dermaga.info()).secretsAvailable);
+      const available = await page.evaluate(async () => await window.dermaga.secretsAvailable());
       console.log(`     secure storage available on this machine: ${available}`);
       if (!available) {
         assert.match(await dialog.innerText(), /Secure storage is not available/);
@@ -837,6 +838,12 @@ async function until(check, what, timeout = 20000) {
       step, shot, both, size, until, sleep, sha, assert, fs, path, work, openDialog, dialogButton, type, see, connected, profileDir, relaunch,
       get app() { return app; },
       get page() { return page; },
+    });
+
+    await require('./v4.ui')({
+      step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, launch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
     });
 
     await step('navigation away from the app is blocked', async () => {

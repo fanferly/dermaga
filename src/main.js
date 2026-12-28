@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lumiera (fanferly)
 'use strict';
-const { app, BrowserWindow, Menu, ipcMain, dialog, clipboard, safeStorage, shell, session: electronSession } = require('electron');
+/* First, so that the startup times include loading everything below. */
+const STARTED = Date.now();
+const { app, BrowserWindow, Menu, ipcMain, dialog, clipboard, safeStorage, shell, net, session: electronSession } = require('electron');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+/* Keeps the compiled form of the program's scripts for the next start. */
+try { require('module').enableCompileCache(path.join(app.getPath('userData'), 'compile-cache')); } catch { /* only slower */ }
 const { execFile, spawn } = require('child_process');
 const { createStore, newId, isObject } = require('./core/store');
 const { createSecrets } = require('./core/secrets');
 const { createHostKeys } = require('./core/hostkeys');
-const { Session } = require('./core/session');
+const updates = require('./core/updates');
+const startup = require('./core/startup');
 const { TransferQueue } = require('./core/transfers');
 const files = require('./core/files');
 const { cdCommand, isEntryName, joinRemote } = require('./core/paths');
@@ -38,6 +44,12 @@ let wsl = null;
 let recovered = Promise.resolve(0);
 const operations = new Map();
 let nextOperation = 1;
+/* The SSH library is large, so it is loaded after the window is on screen. */
+const sessions = () => require('./core/session');
+
+const createdAt = process.getCreationTime?.();
+const marks = { process: createdAt && createdAt <= STARTED ? createdAt : null, main: STARTED };
+const mark = (name) => { marks[name] ??= Date.now(); };
 
 const send = (channel, ...args) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
@@ -108,6 +120,7 @@ function openTab(serverId) {
   const server = store.getServer(str(serverId, 64));
   if (!server) throw new Error('Server not found');
   const id = newId();
+  const { Session } = sessions();
   const session = new Session({ server, hostkeys, secrets, wsl, prompt: (kind, data) => prompt(id, kind, data) });
   const queue = new TransferQueue(() => session.sftp());
   const t = { id, serverId: server.id, session, queue, chunks: [] };
@@ -186,11 +199,19 @@ function registerIpc() {
   handle('app:info', () => ({
     name: app.getName(),
     version: app.getVersion(),
-    secretsAvailable: secrets.available(),
     wsl: !!wsl,
     settings: store.settings(),
     notices: notices.slice(),
   }));
+  /* Asked for after the list is on screen: the first question to the system can be slow. */
+  handle('secrets:available', () => secrets.available());
+  listen('startup:usable', () => {
+    if (marks.usable) return;
+    mark('usable');
+    setImmediate(sessions);
+    scheduleUpdates();
+  });
+  handle('startup:info', startupInfo);
   handle('servers:list', serverList);
   handle('server:save', (input, secret) => {
     obj(input);
@@ -223,7 +244,7 @@ function registerIpc() {
   handle('settings:set', (patch) => {
     const rest = { ...obj(patch) };
     /* Folders and programs are only ever set by this process. */
-    for (const k of ['lastDownloadDir', 'lastLocalDir', 'localDirs', 'editor', 'editorPath']) delete rest[k];
+    for (const k of ['lastDownloadDir', 'lastLocalDir', 'localDirs', 'editor', 'editorPath', 'lastUpdateCheck', 'skippedVersion', 'lastUpdateDir']) delete rest[k];
     return store.setSettings(rest);
   });
   handle('dialog:keyfile', async () => {
@@ -395,6 +416,7 @@ function registerIpc() {
   });
 
   registerLocalIpc();
+  registerUpdateIpc();
   registerEditIpc(conflict);
   listen('transfer:cancel', (id, job) => tab(id).queue.cancel(job));
   listen('transfer:retry', (id, job) => tab(id).queue.retry(job));
@@ -411,6 +433,9 @@ function registerIpc() {
 }
 
 /* ---------- local computer ---------- */
+const START_FOLDER_WAIT = 5000;
+const within = (promise, ms) => Promise.race([promise, new Promise((resolve) => { setTimeout(resolve, ms, null).unref(); })]);
+
 function registerLocalIpc() {
   /* The folder to start in: the one last used with this server. */
   const startFolders = (serverId) => {
@@ -422,8 +447,11 @@ function registerLocalIpc() {
     const serverId = tabId ? tab(str(tabId, 64)).serverId : null;
     let listed;
     if (dir === null) {
-      for (const candidate of startFolders(serverId)) {
-        listed = await local.list(candidate).catch(() => null);
+      const candidates = startFolders(serverId);
+      for (const [i, candidate] of candidates.entries()) {
+        /* A drive that no longer answers must not leave the panel waiting; home comes last and is waited for. */
+        const listing = local.list(candidate).catch(() => null);
+        listed = await (i < candidates.length - 1 ? within(listing, START_FOLDER_WAIT) : listing);
         if (listed) break;
       }
       if (!listed) throw new Error('Cannot open the home folder');
@@ -559,14 +587,201 @@ function registerEditIpc(conflict) {
   });
 }
 
+/* ---------- quitting ---------- */
+let asking = false;
+
+/* Asks when something would be lost or cut off. True to go on. */
+async function mayQuit(question, confirmLabel) {
+  const unsaved = (await edits.unsaved()).length;
+  if (!unsaved && !isBusy()) return true;
+  const transferring = [...tabs.values()].some((t) => t.queue.busy());
+  const lines = [];
+  if (unsaved) lines.push(`${unsaved} edited file${unsaved === 1 ? ' is' : 's are'} not uploaded. The local cop${unsaved === 1 ? 'y is' : 'ies are'} kept and offered again next time.`);
+  if (transferring) lines.push('File transfers are still running and will be cancelled. All sessions will be disconnected.');
+  else if (operations.size) lines.push('Files are still being copied or moved on the server. All sessions will be disconnected.');
+  else if (tabs.size) lines.push('Open sessions will be disconnected.');
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning', buttons: [confirmLabel, 'Cancel'], defaultId: 1, cancelId: 1, message: question, detail: lines.join('\n\n'),
+  });
+  return response === 0;
+}
+
+async function shutDown() {
+  await Promise.all([...tabs.keys()].map(closeTab));
+  await edits.release();
+  edits.dispose();
+  closeConfirmed = true;
+}
+
+/* ---------- updates ---------- */
+/* A stand-in server for the tests; a packaged program never looks at these variables. */
+const testUpdates = !app.isPackaged && /^http:\/\/127\.0\.0\.1:[0-9]+$/.test(process.env.DERMAGA_UPDATE_TEST || '') ? process.env.DERMAGA_UPDATE_TEST : '';
+const UPDATE_DELAY = 2000;
+let updater = null;
+let found = null;
+let installing = false;
+
+/* Electron's own network stack, which follows the proxy settings of the system. */
+function netFetch(url, { headers, signal }) {
+  return new Promise((resolve, reject) => {
+    const request = net.request({ url, redirect: 'manual', credentials: 'omit', useSessionCookies: false, cache: 'no-store' });
+    for (const [name, value] of Object.entries(headers)) request.setHeader(name, value);
+    let answer = null;
+    signal.addEventListener('abort', () => {
+      request.abort();
+      answer?.destroy(new Error('Cancelled'));
+      reject(new Error('Cancelled'));
+    }, { once: true });
+    /* Not followed here: the address is checked first. */
+    request.on('redirect', (status, _method, location) => {
+      resolve({ status, headers: { get: (name) => (name === 'location' ? location : null) }, body: [] });
+      request.abort();
+    });
+    request.on('response', (response) => {
+      answer = response;
+      /* A late abort must not become an uncaught error. */
+      response.on('error', () => {});
+      resolve({ status: response.statusCode, headers: { get: (name) => [].concat(response.headers[name] ?? [])[0] ?? null }, body: response });
+    });
+    request.on('error', () => reject(new Error('GitHub cannot be reached')));
+    request.end();
+  });
+}
+
+function getUpdater() {
+  updater ||= updates.createUpdater({
+    fetch: netFetch,
+    version: app.getVersion(),
+    ...(testUpdates ? { api: `${testUpdates}/releases`, downloads: `${testUpdates}/download`, allowed: (url) => String(url).startsWith(`${testUpdates}/`) } : {}),
+  });
+  return updater;
+}
+
+const installed = () => updates.isInstalled((testUpdates && process.env.DERMAGA_UPDATE_EXE) || process.execPath);
+const updateView = () => (found ? { version: found.version, notes: found.notes, installable: !!(found.setup && found.sums && installed()) } : null);
+
+async function checkForUpdate(manual) {
+  store.setSettings({ lastUpdateCheck: Date.now() });
+  try {
+    const release = await getUpdater().check();
+    if (!installing) found = release;
+  } catch (e) {
+    /* Without the button nothing is said: offline is a normal state. */
+    return { status: 'error', error: e.message };
+  }
+  const view = updateView();
+  /* The bar is left alone while it is downloading. */
+  if (view && !installing && (manual || view.version !== store.settings().skippedVersion)) send('update:available', view);
+  return { status: view ? 'available' : 'current', update: view };
+}
+
+function checkIfDue() {
+  const s = store.settings();
+  if (s.updateCheck && updates.due(s.lastUpdateCheck, Date.now())) checkForUpdate(false);
+}
+
+/* Once the window is in use, and then hourly in case the program stays open for days. */
+function scheduleUpdates() {
+  removeOldDownload();
+  /* Only a released program looks by itself, not one run from the source. */
+  if (!(app.isPackaged && process.platform === 'win32') && !testUpdates) return;
+  setTimeout(checkIfDue, UPDATE_DELAY).unref();
+  setInterval(checkIfDue, 60 * 60 * 1000).unref();
+}
+
+/* The installer of the last update, once it is no longer running. */
+function removeOldDownload() {
+  const dir = store.settings().lastUpdateDir;
+  if (!dir || path.dirname(dir) !== os.tmpdir() || !path.basename(dir).startsWith(updates.PREFIX)) return;
+  fs.promises.rm(dir, { recursive: true, force: true }).then(() => store.setSettings({ lastUpdateDir: '' }), () => {});
+}
+
+/* In the tests the installer is only written down. */
+function installerSpawn(file, args, options) {
+  if (!testUpdates) return spawn(file, args, options);
+  fs.writeFileSync(process.env.DERMAGA_UPDATE_LOG, JSON.stringify({ file, args, sha256: require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex') }));
+  const child = new (require('events').EventEmitter)();
+  child.unref = () => {};
+  process.nextTick(() => child.emit('spawn'));
+  return child;
+}
+
+/* Downloads and checks first, so that nothing is closed for a download that fails. */
+async function installUpdate() {
+  if (!found) throw new Error('No update was found');
+  if (installing) return 'busy';
+  if (!updateView().installable) {
+    await shell.openExternal(updates.releaseUrl(found.version));
+    return 'opened';
+  }
+  installing = true;
+  let download = null;
+  let closing = false;
+  try {
+    let shown = -1;
+    download = await getUpdater().download(found, {
+      created: (dir) => store.setSettings({ lastUpdateDir: dir }),
+      progress: (done, total) => {
+        const percent = Math.floor((done / total) * 100);
+        if (percent !== shown) send('update:progress', (shown = percent));
+      },
+    });
+    if (!win || asking) return 'cancelled';
+    asking = true;
+    try {
+      if (!(await mayQuit(`Quit ${app.getName()} and install ${found.version}?`, 'Quit and install'))) return 'cancelled';
+      closing = true;
+      await shutDown();
+    } finally {
+      asking = false;
+    }
+    /* Again, right before it runs: it has waited in a folder while a question was open. */
+    if (!(await getUpdater().verify(download))) throw new Error('The installer changed after it was checked, so it was not started');
+    await updates.launchInstaller(installerSpawn, download.file);
+    download = null;
+    app.quit();
+    return 'installing';
+  } catch (e) {
+    if (!closing) throw e;
+    /* The sessions are already closed, so say why before the program ends. */
+    dialog.showErrorBox('The update was not installed', e.message);
+    app.quit();
+    return 'failed';
+  } finally {
+    installing = false;
+    await getUpdater().discard(download);
+  }
+}
+
+function registerUpdateIpc() {
+  handle('update:check', () => checkForUpdate(true));
+  handle('update:install', installUpdate);
+  handle('update:skip', () => { if (found) store.setSettings({ skippedVersion: found.version }); });
+}
+
+/* ---------- startup times ---------- */
+function startupInfo() {
+  const real = (dir) => { try { return fs.realpathSync.native(dir); } catch { return dir; } };
+  const folder = (name) => { try { return real(app.getPath(name)); } catch { return ''; } };
+  let gpu = {};
+  try { gpu = app.getGPUFeatureStatus(); } catch { /* not known yet */ }
+  return startup.report({
+    marks,
+    version: app.getVersion(),
+    system: `${os.type()} ${os.release()} ${process.arch}`,
+    gpu,
+    location: startup.runsFrom(real(process.execPath), { temp: folder('temp'), downloads: folder('downloads') }),
+  });
+}
+
 /* ---------- window ---------- */
+/* Shown at once in its background colour; the page follows. */
 function createWindow() {
   win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 900,
     minHeight: 560,
-    show: false,
     title: app.getName(),
     backgroundColor: '#0E0F12',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
@@ -579,41 +794,27 @@ function createWindow() {
       spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => win.show());
+  mark('created');
+  if (win.isVisible()) mark('shown');
+  else win.once('show', () => mark('shown'));
+  win.webContents.once('did-finish-load', () => mark('loaded'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('will-attach-webview', (e) => e.preventDefault());
   /* A crashed page loses its tabs, so drop the connections too. */
   win.webContents.on('render-process-gone', () => { for (const id of [...tabs.keys()]) closeTab(id); });
-  let asking = false;
   win.on('close', (e) => {
     if (closeConfirmed || (!isBusy() && !edits.list().length)) return;
     e.preventDefault();
     if (asking) return;
     asking = true;
     (async () => {
-      const unsaved = (await edits.unsaved()).length;
-      if (unsaved || isBusy()) {
-        const transferring = [...tabs.values()].some((t) => t.queue.busy());
-        const lines = [];
-        if (unsaved) lines.push(`${unsaved} edited file${unsaved === 1 ? ' is' : 's are'} not uploaded. The local cop${unsaved === 1 ? 'y is' : 'ies are'} kept and offered again next time.`);
-        if (transferring) lines.push('File transfers are still running and will be cancelled. All sessions will be disconnected.');
-        else if (operations.size) lines.push('Files are still being copied or moved on the server. All sessions will be disconnected.');
-        else if (tabs.size) lines.push('Open sessions will be disconnected.');
-        const { response } = await dialog.showMessageBox(win, {
-          type: 'warning', buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, message: `Quit ${app.getName()}?`, detail: lines.join('\n\n'),
-        });
-        if (response !== 0) return;
-      }
-      await Promise.all([...tabs.keys()].map(closeTab));
-      await edits.release();
-      edits.dispose();
-      closeConfirmed = true;
+      if (!(await mayQuit(`Quit ${app.getName()}?`, 'Quit'))) return;
+      await shutDown();
       win.close();
     })().finally(() => { asking = false; });
   });
   win.on('closed', () => { win = null; });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -626,11 +827,14 @@ if (!app.requestSingleInstanceLock()) {
     win.focus();
   });
   app.whenReady().then(() => {
+    mark('ready');
     Menu.setApplicationMenu(null);
     /* The spell checker would download dictionaries from the internet. */
     electronSession.defaultSession.setSpellCheckerEnabled(false);
     if (process.platform !== 'darwin') electronSession.defaultSession.setSpellCheckerLanguages([]);
     electronSession.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    /* The window comes first: reading the settings can wait on a slow or network disk. */
+    createWindow();
     const dir = app.getPath('userData');
     fs.mkdirSync(dir, { recursive: true });
     /* The Linux "basic_text" backend is not real encryption, so treat it as unavailable. */
@@ -662,7 +866,7 @@ if (!app.requestSingleInstanceLock()) {
     edits.on('change', (list) => send('edit:update', list));
     recovered = edits.recover().catch((e) => { notify(`Could not check for unfinished edits: ${e.message}`); return 0; });
     registerIpc();
-    createWindow();
+    win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   });
   app.on('window-all-closed', () => app.quit());
 }

@@ -16,8 +16,9 @@ function createSecrets(file, cipher, notify) {
   return {
     available,
     has: (id) => ({
-      hasPassword: available() && !!data[id]?.password,
-      hasPassphrase: available() && !!data[id]?.passphrase,
+      /* Encryption is only asked about when something is stored: the first question can be slow. */
+      hasPassword: !!data[id]?.password && available(),
+      hasPassphrase: !!data[id]?.passphrase && available(),
     }),
     /* Main process only. Values never go back to the window. */
     get(id, kind) {

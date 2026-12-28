@@ -112,7 +112,14 @@ test('local edit: no editor chosen does nothing; a file replaced while asking is
 
 test('the app never asks the system to open a file', () => {
   const sources = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-  for (const file of sources(path.join(root, 'src'))) assert.ok(!/\.openPath\(|\.openExternal\(/.test(fs.readFileSync(file, 'utf8')), file);
+  const external = [];
+  for (const file of sources(path.join(root, 'src'))) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.ok(!/\.openPath\(/.test(text), file);
+    external.push(...(text.match(/\.openExternal\(.*/g) || []));
+  }
+  /* The one address the system is asked to open is the release page, put together by the program. */
+  assert.deepStrictEqual(external, ['.openExternal(updates.releaseUrl(found.version));']);
 });
 
 test('license: the notices list every shipped package and the file is up to date', () => {

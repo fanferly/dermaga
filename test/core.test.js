@@ -932,3 +932,4 @@ test('against OpenSSH sshd', { timeout: 600000, skip: LINUX }, async (t) => {
 require('./features.core');
 require('./local.core');
 require('./wsl.core');
+require('./updates.core');

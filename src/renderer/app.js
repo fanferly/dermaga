@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lumiera (fanferly)
 'use strict';
-const App = { info: null, settings: null };
+const App = { info: null, settings: null, secretsReady: null };
 
 App.save = async (patch) => {
   Object.assign(App.settings, patch);
@@ -142,7 +142,84 @@ App.save = async (patch) => {
     Tabs.setFontSize(size);
   }
 
+  /* The bar that says a newer version is out. Nothing is installed without a click. */
+  const Update = (() => {
+    let update = null;
+    const bar = () => $('#updatebar');
+    const hide = () => { bar().hidden = true; };
+
+    function notes() {
+      modal({
+        title: `What's new in ${BRAND.name} ${update.version}`,
+        wide: true,
+        cancelValue: true,
+        body: [el('pre', { class: 'notes', text: update.notes || 'This release has no notes.' })],
+        buttons: [{ label: 'Close', value: true, primary: true }],
+      });
+    }
+
+    async function install() {
+      const buttons = bar().querySelectorAll('button');
+      const busy = (on) => { for (const b of buttons) b.disabled = on; };
+      busy(true);
+      try {
+        const result = await api.installUpdate();
+        if (result === 'opened') hide();
+      } catch (e) {
+        toast(e.message);
+      } finally {
+        busy(false);
+        if (update) bar().querySelector('span').textContent = message();
+      }
+    }
+
+    const message = () => `${BRAND.name} ${update.version} is available`;
+
+    function show(next) {
+      update = next;
+      const button = (text, onclick, extra = {}) => el('button', { type: 'button', text, onclick, ...extra });
+      bar().replaceChildren(el('span', { text: message() }),
+        button("What's new", notes),
+        button('Update', install, { class: 'primary', title: update.installable ? 'Download, check and install it' : 'Open the download page in your browser' }),
+        button('Later', hide),
+        button('Skip this version', () => { guard(api.skipUpdate()); hide(); }));
+      bar().hidden = false;
+    }
+
+    const progress = (percent) => {
+      const text = bar().querySelector('span');
+      if (text) text.textContent = `Downloading ${BRAND.name} ${update.version}: ${percent}%`;
+    };
+
+    return { show, progress };
+  })();
+
+  /* How long starting took, for a report about a slow start. */
+  function startupSection() {
+    const table = el('table');
+    let text = '';
+    const copy = el('button', { type: 'button', text: 'Copy', disabled: true, onclick: () => { api.writeClipboard(text); copy.textContent = 'Copied'; } });
+    api.startupInfo().then((info) => {
+      text = info.text;
+      table.append(...info.rows.map(([label, value]) => el('tr', {}, el('td', { text: label }), el('td', { text: value }))));
+      copy.disabled = false;
+    }).catch((e) => toast(e.message));
+    return el('details', { class: 'startup' }, el('summary', { text: 'Startup times' }), table, copy);
+  }
+
   function about() {
+    const result = el('span', { role: 'status' });
+    const check = el('button', { type: 'button', text: 'Check for updates', onclick: async () => {
+      check.disabled = true;
+      result.textContent = 'Checking…';
+      const answer = await api.checkForUpdate().catch((e) => ({ status: 'error', error: e.message }));
+      check.disabled = false;
+      result.textContent = answer.status === 'current' ? 'You have the newest version.'
+        : answer.status === 'available' ? `Version ${answer.update.version} is available; see the bar at the top.`
+          : `Could not check: ${answer.error}`;
+    } });
+    const auto = el('input', { type: 'checkbox', checked: !!App.settings.updateCheck });
+    auto.addEventListener('change', () => guard(App.save({ updateCheck: auto.checked })));
     modal({
       title: `About ${BRAND.name}`,
       body: [el('div', { class: 'about' },
@@ -151,7 +228,11 @@ App.save = async (patch) => {
         el('span', { text: `Version ${App.info.version}` }),
         el('span', { text: `by ${BRAND.maker}` }),
         el('span', { text: BRAND.copyright }),
-        el('span', { class: 'legal', text: `Free software under ${BRAND.license}, with no warranty. You may share and change it under that license; see the LICENSE file in the application folder.` }))],
+        el('span', { class: 'legal', text: `Free software under ${BRAND.license}, with no warranty. You may share and change it under that license; see the LICENSE file in the application folder.` }),
+        check, result,
+        el('label', { class: 'check' }, auto, el('span', { text: 'Check for updates automatically' })),
+        startupSection())],
+      focus: 'primary',
       cancelValue: true,
       buttons: [{ label: 'Close', value: true, primary: true }],
     });
@@ -444,6 +525,8 @@ App.save = async (patch) => {
     api.onPrompt(showPrompt);
     api.onPromptCancel(cancelPrompt);
     api.onNotice((message) => toast(message));
+    api.onUpdate(Update.show);
+    api.onUpdateProgress(Update.progress);
     App.info = await api.info();
     App.settings = App.info.settings;
     for (const button of document.querySelectorAll('[data-icon]')) button.prepend(icon(button.dataset.icon));
@@ -492,6 +575,8 @@ App.save = async (patch) => {
     Files.show(null);
     Local.show(null);
     await Sidebar.reload();
+    api.startupUsable();
+    App.secretsReady = api.secretsAvailable().then((available) => { App.info.secretsAvailable = available; }).catch((e) => toast(e.message));
     Editing.init().catch((e) => toast(e.message));
     for (const message of App.info.notices) toast(message);
   }

@@ -27,11 +27,12 @@ const Local = (() => {
   async function ensureLoaded() {
     if (!App.localMode()) return;
     const s = state();
+    /* The folder comes first: asking every drive letter can take a while on some computers. */
+    if (!s.loaded && !s.loading && !s.error) await load(tab, null);
     if (!roots) {
       roots = await api.localRoots().catch((e) => { toast(e.message); return null; });
       renderPlaces();
     }
-    if (!s.loaded && !s.loading && !s.error) load(tab, null);
   }
 
   async function load(owner, path, { keep, typed } = {}) {
