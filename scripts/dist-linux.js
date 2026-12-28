@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { build, Platform, Arch } = require('electron-builder');
+const { check } = require('./check-package');
 
 const root = path.join(__dirname, '..');
 const linux = (target) => Platform.LINUX.createTarget(target, Arch.x64);
@@ -22,13 +23,15 @@ async function main() {
    * off where it cannot start. Ours replaces it (it is copied over the generated one). The two
    * targets are built separately so that the .deb does not carry the file.
    */
-  const afterPack = async ({ appOutDir }) => {
+  const afterPack = async (context) => {
+    check(context);
+    const { appOutDir } = context;
     const appRun = path.join(appOutDir, 'AppRun');
     fs.copyFileSync(path.join(root, 'build', 'AppRun'), appRun);
     fs.chmodSync(appRun, 0o755);
   };
   await build({ targets: linux('AppImage'), publish: 'never', config: { afterPack } });
-  await build({ targets: linux('deb'), publish: 'never' });
+  await build({ targets: linux('deb'), publish: 'never', config: { afterPack: check } });
 }
 
 main().catch((e) => {

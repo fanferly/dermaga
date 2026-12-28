@@ -47,19 +47,6 @@
       "output": "dist",
       "buildResources": "build"
     },
-    "files": [
-      "src/**/*",
-      "assets/icon.png",
-      "package.json",
-      "!**/node_modules/*/{test,tests,__tests__,examples,example,typings}/**",
-      "!**/*.{map,ts,gyp,cc,h}",
-      "!**/*.test.js",
-      "!**/node_modules/{cpu-features,nan,buildcheck,node-addon-api}/**",
-      "!**/node_modules/ssh2/**/*.node",
-      "!**/node_modules/node-pty/{deps,src,scripts,third_party,node-addon-api}/**",
-      "!**/node_modules/node-pty/build/{Makefile,binding.Makefile,config.gypi,pty.target.mk,gyp-mac-tool}",
-      "!**/node_modules/node-pty/build/{Release/obj.target,Release/.deps,node-addon-api,deps}/**"
-    ],
     "extraFiles": [
       "LICENSE",
       "THIRD_PARTY_NOTICES.txt"
@@ -73,6 +60,17 @@
       "icon": "build/icon.ico",
       "artifactName": "Dermaga-${version}-win-x64.${ext}",
       "files": [
+        "src/**/*",
+        "assets/icon.png",
+        "package.json",
+        "!**/node_modules/*/{test,tests,__tests__,examples,example,typings}/**",
+        "!**/*.{map,ts,gyp,cc,h}",
+        "!**/*.test.js",
+        "!**/node_modules/{cpu-features,nan,buildcheck,node-addon-api}/**",
+        "!**/node_modules/ssh2/**/*.node",
+        "!**/node_modules/node-pty/{deps,src,scripts,third_party,node-addon-api}/**",
+        "!**/node_modules/node-pty/build/{Makefile,binding.Makefile,config.gypi,pty.target.mk,gyp-mac-tool}",
+        "!**/node_modules/node-pty/build/{Release/obj.target,Release/.deps,node-addon-api,deps}/**",
         "!**/node_modules/node-pty/{build,bin}/**",
         "!**/node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**",
         "!**/node_modules/node-pty/prebuilds/win32-x64/{pty.node,winpty.dll,winpty-agent.exe,conpty_console_list.node,*.pdb}"
@@ -110,6 +108,17 @@
       "synopsis": "Terminals and SFTP file manager",
       "artifactName": "Dermaga-${version}-linux-x64.${ext}",
       "files": [
+        "src/**/*",
+        "assets/icon.png",
+        "package.json",
+        "!**/node_modules/*/{test,tests,__tests__,examples,example,typings}/**",
+        "!**/*.{map,ts,gyp,cc,h}",
+        "!**/*.test.js",
+        "!**/node_modules/{cpu-features,nan,buildcheck,node-addon-api}/**",
+        "!**/node_modules/ssh2/**/*.node",
+        "!**/node_modules/node-pty/{deps,src,scripts,third_party,node-addon-api}/**",
+        "!**/node_modules/node-pty/build/{Makefile,binding.Makefile,config.gypi,pty.target.mk,gyp-mac-tool}",
+        "!**/node_modules/node-pty/build/{Release/obj.target,Release/.deps,node-addon-api,deps}/**",
         "!**/node_modules/node-pty/{prebuilds,bin}/**"
       ]
     },

@@ -8,8 +8,9 @@
  */
 if (process.platform === 'linux') require('app-builder-lib/out/util/macosVersion').isMacOsCatalina = () => true;
 const { build, Platform, Arch } = require('electron-builder');
+const { check } = require('./check-package');
 
-build({ targets: Platform.WINDOWS.createTarget(null, Arch.x64), publish: 'never' }).catch((e) => {
+build({ targets: Platform.WINDOWS.createTarget(null, Arch.x64), publish: 'never', config: { afterPack: check } }).catch((e) => {
   console.error(e.message);
   process.exit(1);
 });
