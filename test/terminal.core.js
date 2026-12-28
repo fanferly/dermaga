@@ -342,3 +342,17 @@ test('no file of the program asks Chromium to run without its sandbox', () => {
     assert.ok(!/['"= ]--no-sandbox/.test(text), path.relative(root, file));
   }
 });
+
+test('local terminal: short helpers of a starting shell are not a running program', async () => {
+  const lists = (...answers) => ({ stampOf: () => '', members: async () => (answers.length > 1 ? answers.shift() : answers[0]) });
+  const busy = (tree, platform = 'linux') => {
+    const s = new LocalSession({ shell: { name: 'sh', family: 'posix' }, platform, tree });
+    s.runs.push({ pid: 1 });
+    return s.busy();
+  };
+  assert.strictEqual(await busy(lists([])), false);
+  assert.strictEqual(await busy(lists([{ pid: 7 }], [])), false);
+  assert.strictEqual(await busy(lists([{ pid: 7 }], [{ pid: 8 }])), false);
+  assert.strictEqual(await busy(lists([{ pid: 7 }], [{ pid: 7 }, { pid: 8 }])), true);
+  assert.strictEqual(await busy(lists([{ pid: 7 }]), 'win32'), true);
+});

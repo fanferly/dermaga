@@ -18,6 +18,7 @@ const { HIGH_WATER, LOW_WATER } = require('./flow');
 const loadPty = () => require(require.resolve('node-pty').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked'));
 
 const EXIT_WAIT = 1500;
+const BUSY_RECHECK = 300;
 const OSC_KEEP = 4096;
 
 /*
@@ -175,8 +176,13 @@ class LocalSession extends EventEmitter {
     /* Programs inside a distribution cannot be seen from Windows. */
     if (this.shell.family === 'wsl' && this.pty) return true;
     try {
-      for (const run of this.runs) if ((await this.tree.members(run)).length) return true;
-      return false;
+      const members = async () => (await Promise.all(this.runs.map((run) => this.tree.members(run)))).flat();
+      const found = await members();
+      if (!found.length || this.platform !== 'linux') return found.length > 0;
+      /* A login shell runs short helpers while it starts: only what stays counts. */
+      await new Promise((resolve) => { setTimeout(resolve, BUSY_RECHECK); });
+      const before = new Set(found.map((p) => p.pid));
+      return (await members()).some((p) => before.has(p.pid));
     } catch {
       return !!this.pty;
     }
