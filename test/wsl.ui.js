@@ -104,12 +104,14 @@ module.exports = async (ctx) => {
       const copy = fs.readFileSync(log, 'utf8').trim();
       fs.writeFileSync(copy, 'changed on windows\n');
       await until(() => fs.readFileSync(path.join(fake.home, 'hello.txt'), 'utf8') === 'changed on windows\n', 'edit uploaded');
+      await page().evaluate(() => Activity.show('editing'));
       await page().locator('.edit-row .state', { hasText: 'Uploaded' }).waitFor();
       await shot('w4-editing');
       const meta = fs.readdirSync(path.join(profile, 'edit')).map((d) => JSON.parse(fs.readFileSync(path.join(profile, 'edit', d, 'meta.json'), 'utf8')));
       assert.deepStrictEqual([meta[0].target.kind, meta[0].target.distro, meta[0].target.username, meta[0].target.host], ['wsl', 'Ubuntu', fake.user, undefined]);
       await page().getByRole('button', { name: 'Stop editing' }).click();
       await page().locator('#editing').waitFor({ state: 'hidden' });
+      await page().evaluate(() => Activity.close());
 
       await file('wsl-up.txt').click();
       await page().keyboard.press('Shift+F5');

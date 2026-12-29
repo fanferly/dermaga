@@ -26,6 +26,15 @@ function createHostKeys(file, notify) {
       delete data[id(host, port)];
       writeJson(file, data);
     },
+    list: () => Object.entries(data).map(([server, e]) => ({ server, type: String(e.type || ''), fingerprint: e.fingerprint }))
+      .sort((a, b) => a.server.localeCompare(b.server)),
+    /* One entry of the list, and only while it still holds that fingerprint. */
+    removeEntry(server, print) {
+      if (!Object.hasOwn(data, server) || data[server].fingerprint !== print) return false;
+      delete data[server];
+      writeJson(file, data);
+      return true;
+    },
   };
 }
 

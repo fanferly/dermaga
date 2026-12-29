@@ -32,7 +32,12 @@ App.save = async (patch) => {
   App.localMode = () => !!(App.settings.panelOpen && App.settings.localOpen) && !App.localTab();
   App.showsLocal = () => App.localMode() || (App.localTab() && !!App.settings.panelOpen);
   App.relayout = () => applyLayout();
-  App.status = () => {};
+  App.status = () => Activity.status();
+  /* Shows a folder of the server of the tab in front. */
+  App.showFolder = async (path) => {
+    if (!App.settings.panelOpen) await togglePanel();
+    Files.open(path);
+  };
 
   function applyLayout() {
     const s = App.settings;
@@ -57,10 +62,17 @@ App.save = async (patch) => {
     $('[data-act=local]').setAttribute('aria-pressed', String(!!s.localOpen));
     $('#tab-local').setAttribute('aria-pressed', String(side === 'local'));
     $('#tab-remote').setAttribute('aria-pressed', String(side === 'remote'));
-    /* The panels get their room first, but the bars at the bottom never shut the terminal. */
-    const free = box.clientHeight - TABBAR - 4;
+    /*
+     * The height of the terminal is worked out as if the activity panel were not there, so that
+     * opening it never resizes a terminal. Where the panel cannot take room from the file
+     * panels alone it lies over them instead.
+     */
+    const heightIn = (free) => Math.max(0, Math.min(s.termHeight, Math.max(free - (narrow ? PANELS_MIN_STACKED : PANELS_MIN), Math.min(TERM_MIN, free - 170))));
+    const before = box.clientHeight + Activity.docked();
+    const height = heightIn(before - TABBAR - 4);
+    Activity.place(local && !narrow, TABBAR + 4 + height);
+    const free = before - TABBAR - 4;
     const room = Math.max(free - (narrow ? PANELS_MIN_STACKED : PANELS_MIN), Math.min(TERM_MIN, free - 170));
-    const height = Math.max(0, Math.min(s.termHeight, room));
     root.setProperty('--top', `${TABBAR + height}px`);
     box.classList.toggle('collapsed', local && height < 30);
     root.setProperty('--split-a', `${s.localSplit}fr`);
@@ -150,17 +162,36 @@ App.save = async (patch) => {
   }
 
   App.textSize = (step) => fontSize(step);
+  App.forgetUpdate = () => Update.forget();
   function fontSize(step) {
     const size = Math.min(28, Math.max(9, App.settings.fontSize + step));
     App.save({ fontSize: size });
     Tabs.setFontSize(size);
   }
 
-  /* The bar that says a newer version is out. Nothing is installed without a click. */
+  /*
+   * "Update available" in the strip opens a small panel with what can be done. Nothing is
+   * installed without a click.
+   */
   const Update = (() => {
     let update = null;
+    let busy = false;
     const bar = () => $('#updatebar');
-    const hide = () => { bar().hidden = true; };
+    const link = () => $('#strip-update');
+    const close = () => {
+      if (bar().hidden) return;
+      const inside = bar().contains(document.activeElement);
+      bar().hidden = true;
+      link().setAttribute('aria-expanded', 'false');
+      if (inside && !link().hidden) link().focus();
+    };
+    const hide = () => { close(); link().hidden = true; };
+    const open = () => {
+      bar().style.bottom = `${$('#strip').offsetHeight + ($('#activity').offsetHeight || 0) + 8}px`;
+      bar().hidden = false;
+      link().setAttribute('aria-expanded', 'true');
+      $('button.primary', bar())?.focus();
+    };
 
     function notes() {
       modal({
@@ -172,57 +203,57 @@ App.save = async (patch) => {
       });
     }
 
+    const say = (text) => {
+      const line = bar().querySelector('span');
+      if (line) line.textContent = text;
+    };
+    const message = () => `${BRAND.name} ${update.version} is available`;
+
     async function install() {
       const buttons = bar().querySelectorAll('button');
-      const busy = (on) => { for (const b of buttons) b.disabled = on; };
-      busy(true);
+      const working = (on) => { busy = on; for (const b of buttons) b.disabled = on; };
+      working(true);
       try {
         const result = await api.installUpdate();
         if (result === 'opened') hide();
       } catch (e) {
         toast(e.message);
       } finally {
-        busy(false);
-        if (update) bar().querySelector('span').textContent = message();
+        working(false);
+        if (update) { say(message()); link().textContent = 'Update available'; }
       }
     }
-
-    const message = () => `${BRAND.name} ${update.version} is available`;
 
     function show(next) {
       update = next;
       const button = (text, onclick, extra = {}) => el('button', { type: 'button', text, onclick, ...extra });
-      bar().replaceChildren(el('span', { text: message() }),
+      bar().replaceChildren(el('span', { role: 'status', text: message() }),
         button("What's new", notes),
         button('Update', install, { class: 'primary', title: update.installable ? 'Download, check and install it' : 'Open the download page in your browser' }),
         button('Later', hide),
         button('Skip this version', () => { guard(api.skipUpdate()); hide(); }));
-      bar().hidden = false;
+      link().textContent = 'Update available';
+      link().title = message();
+      link().hidden = false;
     }
 
     /* The release channel changed, so what was found no longer counts. Not while downloading. */
-    const forget = () => { if (!bar().querySelector('button:disabled')) hide(); };
+    const forget = () => { if (!busy) hide(); };
 
     const progress = (percent) => {
-      const text = bar().querySelector('span');
-      if (text) text.textContent = `Downloading ${BRAND.name} ${update.version}: ${percent}%`;
+      if (!update) return;
+      say(`Downloading ${BRAND.name} ${update.version}: ${percent}%`);
+      link().textContent = `Downloading update: ${percent}%`;
     };
 
-    return { show, progress, forget };
-  })();
+    function init() {
+      link().addEventListener('click', () => (bar().hidden ? open() : close()));
+      bar().addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+      addEventListener('mousedown', (e) => { if (!e.target.closest('#updatebar, #strip-update, dialog, #toasts')) close(); }, true);
+    }
 
-  /* How long starting took, for a report about a slow start. */
-  function startupSection() {
-    const table = el('table');
-    let text = '';
-    const copy = el('button', { type: 'button', text: 'Copy', disabled: true, onclick: () => { api.writeClipboard(text); copy.textContent = 'Copied'; } });
-    api.startupInfo().then((info) => {
-      text = info.text;
-      table.append(...info.rows.map(([label, value]) => el('tr', {}, el('td', { text: label }), el('td', { text: value }))));
-      copy.disabled = false;
-    }).catch((e) => toast(e.message));
-    return el('details', { class: 'startup' }, el('summary', { text: 'Startup times' }), table, copy);
-  }
+    return { init, show, progress, forget };
+  })();
 
   /* The "+" beside the tabs: the shells of this computer, and a new server. */
   async function newMenu(anchor) {
@@ -242,44 +273,6 @@ App.save = async (patch) => {
     await App.save({ pinLocal });
     Sidebar.render();
   };
-
-  function about() {
-    const result = el('span', { role: 'status' });
-    const check = el('button', { type: 'button', text: 'Check for updates', onclick: async () => {
-      check.disabled = true;
-      result.textContent = 'Checking…';
-      const answer = await api.checkForUpdate().catch((e) => ({ status: 'error', error: e.message }));
-      check.disabled = false;
-      result.textContent = answer.status === 'current' ? 'You have the newest version.'
-        : answer.status === 'available' ? `Version ${answer.update.version} is available; see the bar at the top.`
-          : `Could not check: ${answer.error}`;
-    } });
-    const auto = el('input', { type: 'checkbox', checked: !!App.settings.updateCheck });
-    auto.addEventListener('change', () => guard(App.save({ updateCheck: auto.checked })));
-    const early = el('input', { type: 'checkbox', checked: !!App.settings.updatePrereleases });
-    early.addEventListener('change', () => {
-      result.textContent = '';
-      Update.forget();
-      guard(App.save({ updatePrereleases: early.checked }));
-    });
-    modal({
-      title: `About ${BRAND.name}`,
-      body: [el('div', { class: 'about' },
-        el('img', { src: '../../assets/icon.png', width: 64, height: 64, alt: '' }),
-        el('strong', { text: BRAND.name }),
-        el('span', { text: `Version ${App.info.version}` }),
-        el('span', { text: `by ${BRAND.maker}` }),
-        el('span', { text: BRAND.copyright }),
-        el('span', { class: 'legal', text: `Free software under ${BRAND.license}, with no warranty. You may share and change it under that license; see the LICENSE file in the application folder.` }),
-        check, result,
-        el('label', { class: 'check' }, auto, el('span', { text: 'Check for updates automatically' })),
-        el('label', { class: 'check' }, early, el('span', { text: 'Include pre-releases' })),
-        startupSection())],
-      focus: 'primary',
-      cancelValue: true,
-      buttons: [{ label: 'Close', value: true, primary: true }],
-    });
-  }
 
   /* Questions from the connection: sign-in, host keys, overwrite. */
   const fileFacts = (title, f) => el('div', { class: 'facts' }, el('strong', { text: title }),
@@ -464,10 +457,16 @@ App.save = async (patch) => {
   }
 
   /* Until there is a Settings page, its button shows About. */
-  const openSettings = () => about();
+  const openSettings = () => Settings.show();
 
   function shortcuts(e) {
     if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog')) return;
+    if (e.code === 'Comma' && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) openSettings();
+      return;
+    }
     if (e.code === 'KeyK' && !e.shiftKey && !document.activeElement?.closest('.term-pane')) {
       e.preventDefault();
       e.stopPropagation();
@@ -606,7 +605,7 @@ App.save = async (patch) => {
       reset: () => set({ localSplit: SPLIT.default }),
     });
 
-    const tallest = () => $('#app').clientHeight - TABBAR - 4 - PANELS_MIN;
+    const tallest = () => $('#app').clientHeight + Activity.docked() - TABBAR - 4 - PANELS_MIN;
     const taller = (by) => (times) => set({ termHeight: Math.round(Math.max(0, Math.min(tallest(), App.settings.termHeight + by * times))) });
     splitter($('#hsplit'), {
       axis: 'row',
@@ -643,6 +642,8 @@ App.save = async (patch) => {
     $('#btn-tabs').append($('#btn-tabs .icon-svg'));
     document.title = BRAND.name;
     $('#brand-name').textContent = BRAND.name;
+    Activity.init();
+    Update.init();
     applyLayout();
     Files.init();
     Local.init();
@@ -652,7 +653,7 @@ App.save = async (patch) => {
     Tabs.init();
     splitters();
     addEventListener('resize', applyLayout);
-    /* The bars at the bottom change the height that is left. */
+    /* The activity panel changes the height that is left. */
     new ResizeObserver(applyLayout).observe($('#app'));
     $('#tab-local').addEventListener('click', () => showSide('local'));
     $('#tab-remote').addEventListener('click', () => showSide('remote'));

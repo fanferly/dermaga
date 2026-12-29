@@ -1,7 +1,7 @@
 {
   "name": "lumiera-dermaga",
   "productName": "Dermaga",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Local terminals, SSH terminals and SFTP file manager in one window",
   "author": "Lumiera",
   "private": true,

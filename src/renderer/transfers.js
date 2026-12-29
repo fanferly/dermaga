@@ -9,11 +9,24 @@ const Transfers = (() => {
   const SETTLE = 300;
   /* The order in which work came in, across all tabs. */
   let nextSeq = 1;
-  let stuck = true;
-  const RANK = { active: 0, incomplete: 1, failed: 1, queued: 2, cancelled: 3, skipped: 3, done: 4 };
-  const LABEL = { queued: '… Queued', active: '▶ Transferring', done: '✓ Done', skipped: '– Skipped', cancelled: '✕ Cancelled', failed: '⚠ Failed', incomplete: '⚠ Incomplete' };
+  let filter = 'all';
+  const RANK = { active: 0, incomplete: 1, failed: 1, paused: 2, queued: 2, cancelled: 3, skipped: 3, done: 4 };
+  const LABEL = { queued: '… Queued', active: '▶ Transferring', paused: '‖ Paused', done: '✓ Done', skipped: '– Skipped', cancelled: '✕ Cancelled', failed: '⚠ Failed', incomplete: '⚠ Incomplete' };
+  const FILTERS = { all: () => true, active: (j) => ['active', 'queued', 'paused'].includes(j.state), failed: (j) => j.state === 'failed' || j.state === 'incomplete' };
   let refreshTimer = null;
   let localTimer = null;
+
+  const sorted = () => [...jobs.values()].sort((a, b) => a.seq - b.seq);
+  const retryable = (j) => ['failed', 'cancelled', 'incomplete'].includes(j.state) && !!j.src && !!j.dst;
+  const folderOf = (p) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))) || '/';
+
+  function timeLeft(seconds) {
+    if (!Number.isFinite(seconds)) return '';
+    const s = Math.max(1, Math.ceil(seconds));
+    if (s < 60) return `${s} s left`;
+    const m = Math.round(s / 60);
+    return m < 60 ? `${m} min left` : `${Math.floor(m / 60)} h ${m % 60} min left`;
+  }
 
   function update(tabId, changed) {
     const tab = Tabs.get(tabId);
@@ -24,9 +37,12 @@ const Transfers = (() => {
       const before = jobs.get(key);
       added ||= !before;
       jobs.set(key, { ...job, key, tabId, server: tab.title, seq: before?.seq || nextSeq++ });
+      if ((job.state === 'failed' || job.state === 'incomplete') && before?.state !== job.state) {
+        Activity.message(`${job.name}: ${job.error || 'Failed'}`, 'error', { source: tab.title, transfer: true });
+      }
       /* Show newly uploaded files when their folder is on screen. */
       const shown = Files.current();
-      if (job.dir === 'up' && job.state !== 'queued' && job.state !== 'active' && before?.state !== job.state &&
+      if (job.dir === 'up' && job.state !== 'queued' && job.state !== 'active' && job.state !== 'paused' && before?.state !== job.state &&
           shown?.tabId === tabId && job.dst.startsWith(`${shown.path.replace(/\/$/, '')}/`)) {
         clearTimeout(refreshTimer);
         refreshTimer = setTimeout(Files.refresh, 300);
@@ -41,18 +57,35 @@ const Transfers = (() => {
     render(added);
   }
 
-  function actionButton(key, name, label, run) {
+  function guarded(key, name, label, run) {
     const button = el('button', { type: 'button', class: name, text: label });
     button.addEventListener('click', () => {
       const job = jobs.get(key);
-      if (job && performance.now() - button.shownAt >= SETTLE) run(job.tabId, job.id);
+      if (job && performance.now() - button.shownAt >= SETTLE) run(job);
     });
     return button;
   }
 
-  function showButton(button, visible) {
-    if (visible && button.style.visibility !== 'visible') button.shownAt = performance.now();
+  function showButton(button, visible, label = button.textContent) {
+    if (visible && (button.style.visibility !== 'visible' || button.textContent !== label)) button.shownAt = performance.now();
+    if (button.textContent !== label) button.textContent = label;
     button.style.visibility = visible ? 'visible' : 'hidden';
+  }
+
+  function openFolder(job) {
+    if (job.dir === 'down') return guard(api.revealTransfer(job.tabId, job.id));
+    Tabs.activate(job.tabId);
+    return App.showFolder(folderOf(job.dst));
+  }
+
+  function rowMenu(key, x, y, from) {
+    const job = jobs.get(key);
+    if (!job) return;
+    popupMenu(x, y, [
+      { label: job.dir === 'down' ? 'Open destination folder' : 'Go to destination folder', disabled: !job.dst, run: () => openFolder(jobs.get(key) || job) },
+      { label: 'Copy error', disabled: !job.error, run: () => api.writeClipboard(`${job.name}: ${job.error}`) },
+    ], { from });
+    if (from) $('#menu button:not(:disabled)')?.focus();
   }
 
   function createRow(key) {
@@ -64,10 +97,17 @@ const Transfers = (() => {
       size: el('span', { class: 'bytes' }),
       speed: el('span', { class: 'speed' }),
       state: el('span', { class: 'state' }),
-      cancel: actionButton(key, 'cancel', 'Cancel', (tabId, id) => api.cancelTransfer(tabId, id)),
-      retry: actionButton(key, 'retry', 'Retry', (tabId, id) => api.retryTransfer(tabId, id)),
+      pause: guarded(key, 'pause', 'Pause', (job) => (job.state === 'paused' ? api.resumeTransfer : api.pauseTransfer)(job.tabId, job.id)),
+      cancel: guarded(key, 'cancel', 'Cancel', (job) => api.cancelTransfer(job.tabId, job.id)),
+      retry: guarded(key, 'retry', 'Retry', (job) => api.retryTransfer(job.tabId, job.id)),
+      more: el('button', { type: 'button', class: 'more tool quiet', title: 'Destination folder and error', 'aria-label': 'More' }, icon('ellipsis', 14)),
     };
+    parts.more.addEventListener('click', () => {
+      const at = parts.more.getBoundingClientRect();
+      rowMenu(key, at.left, at.bottom + 2, parts.more);
+    });
     const node = el('div', { class: 'transfer' }, Object.values(parts));
+    node.addEventListener('contextmenu', (e) => { e.preventDefault(); rowMenu(key, e.clientX, e.clientY); });
     return { node, parts };
   }
 
@@ -85,18 +125,36 @@ const Transfers = (() => {
 
   const atBottom = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 4;
 
+  /* The strip: how many are under way, how long it will take, and how far they are. */
+  function renderStrip(all) {
+    const button = $('#strip-transfers');
+    const running = all.filter((j) => j.state === 'active' || j.state === 'queued');
+    const paused = all.filter((j) => j.state === 'paused').length;
+    const bytes = running.reduce((sum, j) => ({ done: sum.done + j.done, size: sum.size + j.size, speed: sum.speed + (j.speed || 0) }), { done: 0, size: 0, speed: 0 });
+    const plural = (n) => `${n} transfer${n === 1 ? '' : 's'}`;
+    const left = bytes.speed ? timeLeft((bytes.size - bytes.done) / bytes.speed) : '';
+    $('.text', button).textContent = running.length ? `${plural(running.length)}${left ? `, ${left}` : ''}${paused ? `, ${paused} paused` : ''}`
+      : paused ? `${plural(paused)} paused` : all.length ? `${plural(all.length)} finished` : 'No transfers';
+    button.classList.toggle('busy', !!running.length);
+    const bar = $('progress', button);
+    bar.hidden = !running.length;
+    bar.value = bytes.size ? Math.floor((bytes.done / bytes.size) * 100) : 0;
+  }
+
   function render(added = false) {
     const list = $('#transfer-list');
     /* Looked at before anything changes: only a list left at its end goes on to the new end. */
     const follow = added && atBottom(list);
-    const all = [...jobs.values()].sort((a, b) => a.seq - b.seq);
+    const all = sorted();
     $('#transfers').hidden = !all.length;
+    $('#transfer-empty').hidden = !!all.length;
     const count = (...states) => all.filter((j) => states.includes(j.state)).length;
-    const summary = [['active', count('active')], ['queued', count('queued')], ['done', count('done')], ['skipped', count('skipped')],
+    const summary = [['active', count('active')], ['queued', count('queued')], ['paused', count('paused')], ['done', count('done')], ['skipped', count('skipped')],
       ['cancelled', count('cancelled')], ['failed', count('failed')], ['incomplete', count('incomplete')]]
       .filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ');
-    const shown = pick(all);
-    $('#transfer-summary').textContent = summary + (shown.length < all.length ? ` (showing ${shown.length} of ${all.length})` : '');
+    const wanted = all.filter(FILTERS[filter]);
+    const shown = pick(wanted);
+    $('#transfer-summary').textContent = summary + (shown.length < wanted.length ? ` (showing ${shown.length} of ${wanted.length})` : '');
     const keep = new Set(shown.map((j) => j.key));
     for (const [key, row] of rows) if (!keep.has(key)) { row.node.remove(); rows.delete(key); }
     shown.forEach((job, index) => {
@@ -107,27 +165,42 @@ const Transfers = (() => {
       row.node.className = `transfer ${job.state}`;
       p.arrow.textContent = job.dir === 'up' ? '↑' : '↓';
       p.arrow.title = job.dir === 'up' ? 'Upload' : 'Download';
-      p.name.textContent = job.name;
-      p.name.title = `${job.src}\n→ ${job.dst}`;
+      p.name.textContent = Panel.clean(job.name);
+      p.name.title = Panel.clean(`${job.src}`) + '\n→ ' + Panel.clean(job.dst);
       p.server.textContent = job.server;
       p.bar.value = percent;
-      p.size.textContent = job.state === 'active' ? `${percent}% of ${formatSize(job.size)}` : job.size || job.state === 'done' ? formatSize(job.size) : '';
+      const moving = job.state === 'active' || job.state === 'paused';
+      p.size.textContent = moving ? `${percent}% of ${formatSize(job.size)}` : job.size || job.state === 'done' ? formatSize(job.size) : '';
       p.speed.textContent = job.state === 'active' && job.speed ? `${formatSize(Math.round(job.speed))}/s` : '';
-      p.state.textContent = job.error ? `${LABEL[job.state]}: ${job.error.replace(/^Incomplete: /, '')}` : LABEL[job.state];
+      const left = job.state === 'active' && job.speed ? timeLeft((job.size - job.done) / job.speed) : '';
+      p.state.textContent = left || (job.error ? `${LABEL[job.state]}: ${job.error.replace(/^Incomplete: /, '')}` : LABEL[job.state]);
       p.state.title = job.error;
-      const cancellable = job.state === 'queued' || job.state === 'active';
-      const retryable = ['failed', 'cancelled', 'incomplete'].includes(job.state) && !!job.src && !!job.dst;
-      showButton(p.cancel, cancellable);
-      showButton(p.retry, retryable);
+      const stoppable = job.state === 'queued' || job.state === 'active' || job.state === 'paused';
+      showButton(p.pause, stoppable, job.state === 'paused' ? 'Resume' : 'Pause');
+      showButton(p.cancel, stoppable);
+      showButton(p.retry, retryable(job));
       if (list.children[index] !== row.node) list.insertBefore(row.node, list.children[index] || null);
     });
     if (follow) list.scrollTop = list.scrollHeight;
+
+    const running = all.some((j) => j.state === 'queued' || j.state === 'active');
+    const paused = all.some((j) => j.state === 'paused');
+    const pauseAll = $('#transfer-pause');
+    pauseAll.textContent = !running && paused ? 'Resume all' : 'Pause all';
+    pauseAll.disabled = !running && !paused;
+    $('#transfer-cancel').disabled = !running && !paused;
+    $('#transfer-retry').disabled = !all.some((j) => FILTERS.failed(j) && retryable(j));
+    $('#transfer-clear').disabled = !all.some((j) => ['done', 'skipped', 'cancelled'].includes(j.state));
+    renderStrip(all);
+    Activity.counts();
   }
 
   function drop(tabId) {
     for (const [key, job] of jobs) if (job.tabId === tabId) jobs.delete(key);
     render();
   }
+
+  const tabsWith = (test) => new Set([...jobs.values()].filter(test).map((j) => j.tabId));
 
   function init() {
     $('#transfer-clear').addEventListener('click', () => {
@@ -138,14 +211,33 @@ const Transfers = (() => {
       for (const id of tabIds) api.clearTransfers(id);
       render();
     });
-    $('#transfer-toggle').addEventListener('click', (e) => {
-      const list = $('#transfer-list');
-      if (!$('#transfers').classList.contains('collapsed')) stuck = atBottom(list);
-      const collapsed = $('#transfers').classList.toggle('collapsed');
-      if (!collapsed && stuck) list.scrollTop = list.scrollHeight;
-      e.target.textContent = collapsed ? 'Show list' : 'Hide list';
+    $('#transfer-pause').addEventListener('click', (e) => {
+      const resume = e.currentTarget.textContent === 'Resume all';
+      for (const id of tabsWith(FILTERS.active)) (resume ? api.resumeTransfers : api.pauseTransfers)(id);
     });
+    $('#transfer-cancel').addEventListener('click', () => {
+      /* The waiting ones first, so that none of them starts for a moment. */
+      const stoppable = sorted().filter(FILTERS.active).sort((a, b) => (a.state === 'active') - (b.state === 'active'));
+      for (const job of stoppable) api.cancelTransfer(job.tabId, job.id);
+    });
+    $('#transfer-retry').addEventListener('click', () => {
+      for (const job of sorted().filter((j) => FILTERS.failed(j) && retryable(j))) api.retryTransfer(job.tabId, job.id);
+    });
+    for (const button of $('#transfer-filter').children) {
+      button.addEventListener('click', () => {
+        filter = button.dataset.filter;
+        for (const other of $('#transfer-filter').children) other.setAttribute('aria-pressed', String(other === button));
+        render();
+      });
+    }
+    render();
   }
 
-  return { init, update, drop, busy: (tabId) => [...jobs.values()].some((j) => j.tabId === tabId && (j.state === 'active' || j.state === 'queued')) };
+  return {
+    init, update, drop,
+    /* The panel came on screen: a list at its end stays there. */
+    shown: () => render(),
+    count: () => jobs.size,
+    busy: (tabId) => [...jobs.values()].some((j) => j.tabId === tabId && FILTERS.active(j)),
+  };
 })();

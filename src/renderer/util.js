@@ -54,6 +54,9 @@ const ghost = (() => {
   };
 })();
 
+/* Told about every message, so that the activity panel can keep them. */
+let onToast = () => {};
+
 /*
  * Messages in the corner, above the bars at the bottom. At most three are on screen and the
  * rest wait behind "N more"; errors come first and stay until closed. The same message again
@@ -109,7 +112,7 @@ const toast = (() => {
   /* The new focus is known only after the event. */
   box.addEventListener('focusout', () => setTimeout(timers));
 
-  const bars = ['#transfers', '#operations', '#editing'].map((sel) => $(sel));
+  const bars = ['#strip', '#activity', '#updatebar'].map((sel) => $(sel));
   const place = () => {
     const height = bars.reduce((sum, bar) => sum + bar.offsetHeight, 0);
     box.style.bottom = `${height + 16}px`;
@@ -120,6 +123,7 @@ const toast = (() => {
 
   /* action: {label, run}, a button such as Undo; such a message is never merged with another. */
   return (message, kind = 'error', action = null) => {
+    onToast(message, kind);
     let t = !action && toasts.find((x) => x.node.isConnected && x.kind === kind && !x.action && x.message === message);
     const symbol = kind === 'error' ? '⚠ ' : 'ⓘ ';
     if (t) {

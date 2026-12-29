@@ -116,9 +116,10 @@ async function until(check, what, timeout = 20000) {
     await step('empty state, About', async () => {
       await both('01-empty');
       await page.click('#btn-settings');
-      assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.5\.1\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
+      await page.locator('dialog nav').getByRole('button', { name: 'About', exact: true }).click();
+      assert.match(await page.locator('dialog').innerText(), /Dermaga 0\.6\.0\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
       await shot('02-about');
-      await dialogButton('Close').click();
+      await dialogButton('Done').click();
     });
 
     await step('renderer is sandboxed; navigation and new windows are denied', async () => {
@@ -496,7 +497,7 @@ async function until(check, what, timeout = 20000) {
       const huge = path.join(local, 'very large archive file.tar.gz');
       fs.writeFileSync(huge, '');
       fs.truncateSync(huge, 1500 * 1024 * 1024);
-      await page.click('#transfer-clear');
+      await page.click('#strip-transfers');
       await drop([huge]);
       await page.waitForSelector('.transfer.active');
       await sleep(700);
@@ -504,9 +505,10 @@ async function until(check, what, timeout = 20000) {
       await page.locator('.transfer.active button.cancel').click();
       await page.waitForSelector('.transfer.cancelled');
       await until(() => !fs.readdirSync(server.home).some((f) => f.startsWith('very large')), 'part removed');
-      assert.strictEqual(await page.locator('.transfer.cancelled button:visible').innerText(), 'Retry');
+      assert.strictEqual(await page.locator('.transfer.cancelled button:visible:not(.more)').innerText(), 'Retry');
       await page.click('#transfer-clear');
       await page.waitForSelector('#transfers', { state: 'hidden' });
+      await page.click('#activity-close');
     });
 
     await step('large output keeps the window responsive and Ctrl+C stops it', async () => {
@@ -874,6 +876,26 @@ async function until(check, what, timeout = 20000) {
     });
 
     await require('./panels.ui')({
+      step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+    await require('./tabs.ui')({
+      step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+    await require('./split.ui')({
+      step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+    await require('./activity.ui')({
+      step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+    await require('./settings.ui')({
       step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
       get page() { return page; },
       get app() { return app; },

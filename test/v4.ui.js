@@ -275,6 +275,13 @@ module.exports = async (ctx) => {
   const updateProfile = profileDir('p-v4-update');
   const stored = () => JSON.parse(fs.readFileSync(path.join(updateProfile, 'settings.json'), 'utf8'));
   const bar = () => page().locator('#updatebar');
+  const link = () => page().locator('#strip-update');
+  /* "Update available" in the strip opens the small panel with the choices. */
+  const openBar = async () => { await link().waitFor(); if (!(await bar().isVisible())) await link().click(); };
+  const openUpdates = async () => {
+    await page().click('#btn-settings');
+    await page().locator('dialog nav').getByRole('button', { name: 'Updates', exact: true }).click();
+  };
   const launch = async (extra = {}) => {
     Object.assign(process.env, { DERMAGA_UPDATE_TEST: base, DERMAGA_UPDATE_LOG: log, ...extra });
     try { await relaunch(updateProfile); } finally { for (const k of ['DERMAGA_UPDATE_TEST', 'DERMAGA_UPDATE_LOG', 'DERMAGA_UPDATE_EXE']) delete process.env[k]; }
@@ -285,7 +292,7 @@ module.exports = async (ctx) => {
   try {
     await step('update: the bar appears once the window is in use; notes are plain text; Later hides it', async () => {
       await launch();
-      await bar().waitFor();
+      await openBar();
       assert.strictEqual(await bar().locator('span').innerText(), 'Dermaga 9.0.0 is available');
       assert.deepStrictEqual(await bar().locator('button').allInnerTexts(), ["What's new", 'Update', 'Later', 'Skip this version']);
       await shot('v46-update-bar-1280');
@@ -299,8 +306,10 @@ module.exports = async (ctx) => {
       assert.strictEqual(await page().locator('dialog img').count(), 0);
       await shot('v48-update-notes');
       await dialogButton('Close').click();
+      await openBar();
       await bar().getByRole('button', { name: 'Later' }).click();
       await bar().waitFor({ state: 'hidden' });
+      assert.ok(!(await link().isVisible()));
       assert.ok(stored().lastUpdateCheck > Date.now() - 60000);
     });
 
@@ -310,11 +319,12 @@ module.exports = async (ctx) => {
         await launch();
         await sleep(3500);
         assert.strictEqual(asked.length, before);
-        assert.ok(!(await bar().isVisible()));
+        assert.ok(!(await link().isVisible()));
       };
       await quiet();
       again();
       await launch();
+      await openBar();
       await bar().getByRole('button', { name: 'Skip this version' }).click();
       await until(() => stored().skippedVersion === '9.0.0', 'saved');
       again();
@@ -322,22 +332,23 @@ module.exports = async (ctx) => {
       await launch();
       await until(() => asked.length > before, 'asked again');
       await sleep(500);
-      assert.ok(!(await bar().isVisible()), 'the skipped version is not offered again');
-      await page().click('#btn-settings');
+      assert.ok(!(await link().isVisible()), 'the skipped version is not offered again');
+      await openUpdates();
       await page().getByLabel('Check for updates automatically').uncheck();
       await until(() => stored().updateCheck === false, 'saved');
-      await dialogButton('Close').click();
+      await dialogButton('Done').click();
       again();
       await quiet();
     });
 
     await step('update: the About button says what it found; a portable copy opens the release page', async () => {
       await app().evaluate(({ shell }) => { global.opened = []; shell.openExternal = async (url) => { global.opened.push(url); }; });
-      await page().click('#btn-settings');
-      await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
-      await page().getByText('Version 9.0.0 is available; see the bar at the top.').waitFor();
+      await openUpdates();
+      await page().getByRole('button', { name: 'Check now', exact: true }).click();
+      await page().getByText('Version 9.0.0 is available; see "Update available" at the bottom.').waitFor();
       await shot('v49-about-update');
-      await dialogButton('Close').click();
+      await dialogButton('Done').click();
+      await openBar();
       await bar().getByRole('button', { name: 'Update' }).click();
       await bar().waitFor({ state: 'hidden' });
       assert.deepStrictEqual(await app().evaluate(() => global.opened), ['https://github.com/fanferly/lumiera-releases/releases/tag/dermaga-v9.0.0']);
@@ -346,16 +357,17 @@ module.exports = async (ctx) => {
 
     const offer = async () => {
       await launch({ DERMAGA_UPDATE_EXE: path.join(installDir, 'Dermaga.exe') });
-      await page().click('#btn-settings');
-      await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
+      await openUpdates();
+      await page().getByRole('button', { name: 'Check now', exact: true }).click();
       await page().getByText('Version 9.0.0 is available').waitFor();
-      await dialogButton('Close').click();
+      await dialogButton('Done').click();
     };
 
     await step('update: a download that does not match is removed and nothing runs', async () => {
       body = Buffer.alloc(setup.length, 1);
       const before = downloads();
       await offer();
+      await openBar();
       await bar().getByRole('button', { name: 'Update' }).click();
       await page().getByText('The download does not match its checksum, so it was removed').waitFor();
       assert.deepStrictEqual(downloads(), before);
@@ -369,12 +381,13 @@ module.exports = async (ctx) => {
       await page().evaluate((s) => window.dermaga.saveServer(s), { name: 'Example server', host: '127.0.0.1', port: server.port, username: server.user });
       await launch({ DERMAGA_UPDATE_EXE: path.join(installDir, 'Dermaga.exe') });
       await connect();
-      await page().click('#btn-settings');
-      await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
+      await openUpdates();
+      await page().getByRole('button', { name: 'Check now', exact: true }).click();
       await page().getByText('Version 9.0.0 is available').waitFor();
-      await dialogButton('Close').click();
+      await dialogButton('Done').click();
       await app().evaluate(({ dialog }) => { global.asked = []; dialog.showMessageBox = async (_w, o) => { global.asked.push([o.message, o.buttons]); return { response: 1 }; }; });
       const before = downloads();
+      await openBar();
       await bar().getByRole('button', { name: 'Update' }).click();
       await until(async () => (await app().evaluate(() => global.asked.length)) === 1, 'the question');
       await until(async () => bar().getByRole('button', { name: 'Update' }).isEnabled(), 'cancelled');
@@ -383,6 +396,7 @@ module.exports = async (ctx) => {
       assert.ok(!fs.existsSync(log) && (await page().locator('.tab.connected').count()) === 1);
       const closed = app().waitForEvent('close');
       await app().evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
+      await openBar();
       await bar().getByRole('button', { name: 'Update' }).click();
       await closed;
       const run = JSON.parse(fs.readFileSync(log, 'utf8'));
@@ -401,11 +415,11 @@ module.exports = async (ctx) => {
       await launch();
       await sleep(3500);
       assert.strictEqual(await page().locator('.toast').count(), 0);
-      assert.ok(!(await bar().isVisible()));
-      await page().click('#btn-settings');
-      await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
+      assert.ok(!(await link().isVisible()));
+      await openUpdates();
+      await page().getByRole('button', { name: 'Check now', exact: true }).click();
       await page().getByText('Could not check: GitHub cannot be reached').waitFor();
-      await dialogButton('Close').click();
+      await dialogButton('Done').click();
     });
   } finally {
     stub.closeAllConnections();
@@ -415,20 +429,21 @@ module.exports = async (ctx) => {
   await step('startup times in About, copied without folders, servers or user names', async () => {
     await relaunch(profile);
     await page().click('#btn-settings');
+    await page().locator('dialog nav').getByRole('button', { name: 'About', exact: true }).click();
     await page().locator('.startup summary').click();
     await page().locator('.startup td').first().waitFor();
     const table = await page().locator('.startup table').innerText();
     for (const label of ['main.js started', 'App ready', 'Window created', 'Window shown', 'Page loaded', 'Server list usable', 'Runs from']) assert.ok(table.includes(label), label);
     await shot('v50-about-startup');
     await app().evaluate(({ clipboard }) => clipboard.writeText(''));
-    await page().locator('.startup button').click();
-    await until(async () => (await app().evaluate(({ clipboard }) => clipboard.readText())).includes('Dermaga 0.5.1'), 'copied');
+    await page().getByRole('button', { name: 'Copy startup times' }).click();
+    await until(async () => (await app().evaluate(({ clipboard }) => clipboard.readText())).includes('Dermaga 0.6.0'), 'copied');
     const text = await app().evaluate(({ clipboard }) => clipboard.readText());
     for (const secret of [work, server.user, 'Example server', '127.0.0.1', '/home/', '/tmp']) assert.ok(!text.includes(secret), `${secret} in ${text}`);
     console.log(text.split('\n').map((l) => `     ${l}`).join('\n'));
     await size(900, 560);
     await shot('v51-about-min');
     await size(1280, 800);
-    await dialogButton('Close').click();
+    await dialogButton('Done').click();
   });
 };

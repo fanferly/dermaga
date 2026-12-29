@@ -398,5 +398,12 @@ const Local = (() => {
     });
   }
 
-  return { init, show, onStatus, terminalEnter, ensureLoaded, refresh, refreshOnFocus, editPath: () => row.edit(), selectedNames: () => list.selection().map((e) => e.name), currentPath: () => (state().loaded ? state().path : null) };
+  return { init, show, onStatus,
+    /* Changed in Settings. */
+    followChanged: () => {
+      if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.shell && t.status === 'connected') prime(t);
+      render();
+    },
+    arrange: () => { if (state().loaded) list.arrange(state()); render(); },
+    terminalEnter, ensureLoaded, refresh, refreshOnFocus, editPath: () => row.edit(), selectedNames: () => list.selection().map((e) => e.name), currentPath: () => (state().loaded ? state().path : null) };
 })();

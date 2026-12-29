@@ -237,6 +237,7 @@ module.exports = async (ctx) => {
     await relaunch(profile);
     const a = await localTab();
     const b = await localTab();
+    await page().click('#strip-transfers');
     await jobs(a, [{ id: 1, name: 'first', state: 'queued' }]);
     await jobs(b, [{ id: 1, name: 'second', state: 'active' }]);
     await jobs(a, [{ id: 2, name: 'third', state: 'failed', error: 'Permission denied' }]);
@@ -371,20 +372,21 @@ module.exports = async (ctx) => {
       await app().close();
       await launch(own);
       await page().click('#btn-settings');
+      await page().locator('dialog nav').getByRole('button', { name: 'Updates', exact: true }).click();
       const early = page().getByLabel('Include pre-releases');
-      const check = () => page().getByRole('button', { name: 'Check for updates', exact: true }).click();
+      const check = () => page().getByRole('button', { name: 'Check now', exact: true }).click();
       assert.strictEqual(await early.isChecked(), true);
       await check();
       await page().getByText('Version 9.9.9 is available').waitFor();
-      await page().locator('#updatebar').waitFor();
+      await page().locator('#strip-update').waitFor();
       await early.uncheck();
-      await until(async () => !(await page().locator('#updatebar').isVisible()), 'bar hidden');
+      await until(async () => !(await page().locator('#strip-update').isVisible()), 'offer hidden');
       assert.match(await page().evaluate(() => window.dermaga.installUpdate().catch((e) => e.message)), /No update was found/);
       await check();
       await page().getByText('You have the newest version.').waitFor();
       assert.strictEqual(JSON.parse(fs.readFileSync(path.join(own, 'settings.json'), 'utf8')).updatePrereleases, false);
       await shot('v051-about-channel');
-      await dialogButton('Close').click();
+      await dialogButton('Done').click();
     });
   } finally {
     delete process.env.DERMAGA_UPDATE_TEST;

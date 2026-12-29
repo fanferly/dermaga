@@ -651,6 +651,7 @@ const Tabs = (() => {
     tab.message.textContent = `${status === 'error' ? '⚠' : working ? '◌' : '○'} ${note || (tab.shell ? 'Process ended' : 'Disconnected')}`;
     renderTabs();
     refit(tab);
+    App.status();
     if (tab.shell) Local.onStatus(tab);
     else Files.onStatus(tab);
     if (status === 'connected' && id === active && !document.querySelector('dialog')) tab.term.focus();

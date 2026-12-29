@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lumiera (fanferly)
 'use strict';
-/* The bar at the bottom with files being edited and long work on the server. */
+/* Files being edited, in the activity panel, and long work on the server, in the strip. */
 const Editing = (() => {
   const EDITORS = { 'notepad++': 'Notepad++', notepad: 'Notepad', gedit: 'gedit', 'gnome-text-editor': 'Text Editor', kate: 'Kate', mousepad: 'Mousepad', code: 'Visual Studio Code' };
 
@@ -61,6 +61,13 @@ const Editing = (() => {
   function render() {
     const box = $('#editing');
     box.hidden = !edits.length;
+    $('#editing-empty').hidden = !!edits.length;
+    const button = $('#strip-editing');
+    button.hidden = !edits.length;
+    const wrong = edits.filter((e) => e.state === 'not-uploaded' || e.state === 'conflict').length;
+    $('.text', button).textContent = wrong ? `${wrong} edit${wrong === 1 ? '' : 's'} not uploaded` : `${edits.length} file${edits.length === 1 ? '' : 's'} being edited`;
+    button.classList.toggle('bad', !!wrong);
+    Activity.counts();
     $('#editing-list').replaceChildren(...edits.map((e) => el('div', { class: `edit-row ${e.state}`, 'data-id': e.id },
       el('span', { class: 'label', text: Panel.clean(e.name), title: Panel.clean(e.remotePath) }),
       el('span', { class: 'server', text: e.server }),
@@ -107,7 +114,7 @@ const Editing = (() => {
       title: 'Edited files not uploaded',
       wide: true,
       body: [
-        el('p', { text: 'These changes from last time are still only on this computer. They are listed at the bottom: connect to the server and press Retry, or open the local copy.' }),
+        el('p', { text: 'These changes from last time are still only on this computer. They are listed under Editing at the bottom: connect to the server and press Retry, or open the local copy.' }),
         el('ul', { class: 'names' }, left.map((e) => el('li', { text: `${e.name} — ${e.server}${e.remotePath ? `: ${e.remotePath}` : ''}` }))),
       ],
       cancelValue: true,
@@ -115,5 +122,5 @@ const Editing = (() => {
     });
   }
 
-  return { init, editWith, defaultEditor };
+  return { init, editWith, defaultEditor, count: () => edits.length };
 })();

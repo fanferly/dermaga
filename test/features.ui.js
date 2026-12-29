@@ -70,6 +70,12 @@ module.exports = async (ctx) => {
   const lastCopy = () => edited().at(-1)[1];
   const editRow = (name) => page().locator('.edit-row', { has: page().locator('.label', { hasText: exact(name) }) });
   const editState = (name, pattern) => until(async () => (await editRow(name).count()) && pattern.test(await editRow(name).locator('.state').innerText()), `${name} ${pattern}`);
+  /* A button of a row in Editing: the panel is opened for it and closed again. */
+  const editButton = async (name, button) => {
+    await page().evaluate(() => Activity.show('editing'));
+    await editRow(name).getByRole('button', { name: button }).click();
+    await page().evaluate(() => Activity.close());
+  };
   const clearToasts = () => page().evaluate(() => document.querySelector('#toasts').replaceChildren());
   const rows = () => page().evaluate(() => ({
     app: document.querySelector('#app').className,
@@ -335,7 +341,9 @@ module.exports = async (ctx) => {
     await until(() => fs.existsSync(path.join(pc, 'site', 'report.csv')), 'into local folder');
     await drag(localRow('photo.jpg'), remoteRow('archive'));
     await until(() => fs.existsSync(path.join(remote, 'archive', 'photo.jpg')), 'into remote folder');
+    await page().click('#strip-transfers');
     await page().click('#transfer-clear');
+    await page().click('#activity-close');
   });
 
   await step('terminal height: drag, double click for the default, drag shut, find brings it back', async () => {
@@ -354,7 +362,7 @@ module.exports = async (ctx) => {
     await page().mouse.down();
     await page().mouse.move(again.x + 200, 20, { steps: 5 });
     await page().mouse.up();
-    await until(async () => (await height()) <= 37, 'collapsed');
+    await until(async () => (await height()) <= 39, 'collapsed');
     await shot('v08-terminal-collapsed');
     await page().keyboard.press('Control+Shift+F');
     await until(async () => (await height()) > 100, 'expanded');
@@ -440,7 +448,7 @@ module.exports = async (ctx) => {
     await shot('v14-edit-conflict');
     await dialogButton('Keep server version').click();
     await editState('notes.txt', /Not uploaded: Server version kept/);
-    await editRow('notes.txt').getByRole('button', { name: 'Retry' }).click();
+    await editButton('notes.txt', 'Retry');
     await page().waitForSelector('dialog >> text=The file was changed on the server');
     await dialogButton('Overwrite').click();
     await until(() => fs.readFileSync(path.join(remote, 'notes.txt'), 'utf8') === 'my own change\n', 'overwritten');
@@ -473,14 +481,14 @@ module.exports = async (ctx) => {
     const small = await page().evaluate(() => [document.querySelector('#center').offsetHeight, document.querySelector('#filelist').offsetHeight, document.querySelector('#locallist').offsetHeight]);
     assert.ok(small[0] >= 90 && Math.max(small[1], small[2]) >= 26, JSON.stringify(small));
     await size(1280, 800);
-    await editRow('report.csv').getByRole('button', { name: 'Show local copy' }).click();
+    await editButton('report.csv', 'Show local copy');
     assert.deepStrictEqual(await app().evaluate(() => global.revealed), [copy]);
-    await editRow('report.csv').getByRole('button', { name: 'Stop editing' }).click();
+    await editButton('report.csv', 'Stop editing');
     await page().waitForSelector('dialog >> text=Discard the changes');
     await shot('v17-discard');
     await dialogButton('Cancel').click();
     assert.ok(fs.existsSync(copy));
-    await editRow('report.csv').getByRole('button', { name: 'Stop editing' }).click();
+    await editButton('report.csv', 'Stop editing');
     await dialogButton('Discard changes').click();
     await until(async () => (await editRow('report.csv').count()) === 0, 'stopped');
     assert.strictEqual((await app().evaluate(() => global.trashed)).length, 1);
@@ -497,7 +505,7 @@ module.exports = async (ctx) => {
     await page().locator('dialog input[type=password]').fill(server.password);
     await page().keyboard.press('Enter');
     await connected();
-    await editRow('app.conf').getByRole('button', { name: 'Retry' }).click();
+    await editButton('app.conf', 'Retry');
     await until(() => fs.readFileSync(path.join(remote, 'app.conf'), 'utf8') === 'port=7070\n', 'retried');
     await editState('app.conf', /Uploaded/);
   });
@@ -609,7 +617,7 @@ module.exports = async (ctx) => {
     await fakeShell();
     fs.chmodSync(path.join(remote, 'app.conf'), 0o644);
     await connect();
-    await editRow('app.conf').getByRole('button', { name: 'Retry' }).click();
+    await editButton('app.conf', 'Retry');
     await until(() => fs.readFileSync(path.join(remote, 'app.conf'), 'utf8') === 'port=1111\n', 'uploaded after restart');
     await editState('app.conf', /Uploaded/);
   });

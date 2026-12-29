@@ -530,7 +530,13 @@ const Files = (() => {
   }
 
   return {
-    init, show, onStatus, refresh, renderHead, editPath: () => row.edit(), ensureLoaded, terminalEnter, uploadFrom, downloadTo,
+    init, show, onStatus, refresh, renderHead,
+    /* Changed in Settings. */
+    followChanged: () => {
+      if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.status === 'connected') prime(t);
+      render();
+    },
+    arrange: () => { if (tab?.files) list.arrange(tab.files); render(); }, editPath: () => row.edit(), open: (path) => { if (tab?.status === 'connected') load(tab, path); }, ensureLoaded, terminalEnter, uploadFrom, downloadTo,
     selectedNames: () => list.selection().map((e) => e.name),
     ready: () => tab?.status === 'connected' && !!tab.files?.loaded,
     current: () => (tab?.files?.loaded ? { tabId: tab.id, path: tab.files.path } : null),

@@ -284,7 +284,11 @@ function findShells() {
   return found;
 }
 const shellView = ({ id, kind, name }) => ({ id, kind, name });
-const defaultShell = (list) => list.find((s) => s.id === store.settings().lastShell) || list[0];
+/* The one chosen in Settings, or else the one used last. */
+const defaultShell = (list) => {
+  const { defaultShell: chosen, lastShell } = store.settings();
+  return list.find((s) => s.id === chosen) || list.find((s) => s.id === lastShell) || list[0];
+};
 
 async function listShells() {
   const list = await findShells();
@@ -410,6 +414,16 @@ function registerIpc() {
     scheduleUpdates();
   });
   handle('startup:info', startupInfo);
+  handle('app:whats-new', () => shell.openExternal(updates.releaseUrl(app.getVersion())));
+  handle('hostkeys:list', () => hostkeys.list());
+  /* Only the very entry the window showed: the server and its fingerprint must both match. */
+  handle('hostkeys:remove', (server, print) => hostkeys.removeEntry(str(server, 300), str(print, 100)));
+  handle('netkeys:list', allowedKeys);
+  handle('netkeys:remove', (file) => {
+    const wanted = str(file, 4096);
+    const all = allowedKeys();
+    if (all.includes(wanted)) store.setSettings({ networkKeys: all.filter((p) => p !== wanted) });
+  });
   handle('servers:list', serverList);
   handle('server:save', (input, secret) => {
     obj(input);
@@ -858,7 +872,8 @@ function registerEditIpc(conflict) {
   handle('edit:editors', async () => {
     const found = await findEditors();
     const s = store.settings();
-    return { available: Object.keys(found), default: s.editor, custom: s.editor === 'custom' ? path.basename(s.editorPath) : '' };
+    const own = s.editor === 'custom';
+    return { available: Object.keys(found), paths: found, default: s.editor, custom: own ? path.basename(s.editorPath) : '', path: own ? s.editorPath : '' };
   });
   handle('edit:set-default', async (choice) => {
     if (choice === 'choose') {
