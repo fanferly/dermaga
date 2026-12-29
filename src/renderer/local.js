@@ -176,6 +176,7 @@ const Local = (() => {
       ...spill, ...(spill.length ? [null] : []),
       { label: 'Hidden files', checked: !!App.settings.localShowHidden, run: () => act('hidden') },
       { label: 'Select all', key: 'Ctrl+A', disabled: !state().loaded, run: () => { list.selectAll(); $('#locallist').focus(); } },
+      { label: 'Properties…', key: 'Alt+Enter', disabled: !propertyTarget(), run: () => act('properties') },
       ...(local ? [
         { label: 'Open in terminal', disabled: tab.status !== 'connected' || !state().loaded, run: () => act('cd') },
         null,
@@ -265,11 +266,25 @@ const Local = (() => {
           `Move to ${bin()}`, true);
         return ok ? after(api.trashLocal(dir, names)) : undefined;
       }
+      case 'properties': {
+        const what = propertyTarget();
+        return what ? Properties.local(what) : undefined;
+      }
       case 'reveal': return guard(api.revealLocal(dir, names.length === 1 ? names[0] : null));
       case 'upload': return Files.uploadFrom(dir, names);
       case 'edit': return items.length === 1 && !isDir(items[0]) ? edit(items[0], 'default') : undefined;
       default: return undefined;
     }
+  }
+
+  /* The selected item, or with nothing selected the folder that is shown. */
+  function propertyTarget() {
+    const s = state();
+    if (!s.loaded) return null;
+    const items = list.selection();
+    if (items.length === 1) return { dir: s.path, name: items[0].name, entry: items[0], path: join(s.path, items[0].name) };
+    if (items.length || !s.parent) return null;
+    return { dir: s.parent, name: s.path.split(sepOf(s.path)).pop(), entry: null, path: s.path };
   }
 
   function openInTerminal(t, dir) {
@@ -303,12 +318,14 @@ const Local = (() => {
       null,
       ...toTerminal(items.length === 1 && isDir(items[0]) ? join(state().path, items[0].name) : state().path),
       { label: reveal(), run: () => act('reveal') },
+      { label: 'Properties…', key: 'Alt+Enter', disabled: items.length !== 1, run: () => act('properties') },
     ] : [
       { label: 'New folder…', run: () => act('mkdir') },
       { label: 'Refresh', key: 'F5', run: () => act('refresh') },
       null,
       ...toTerminal(state().path),
       { label: reveal(), run: () => act('reveal') },
+      { label: 'Properties…', key: 'Alt+Enter', disabled: !propertyTarget(), run: () => act('properties') },
       { label: 'Set default editor…', run: Editing.defaultEditor },
     ]).filter((item) => item !== false));
   }
@@ -337,6 +354,7 @@ const Local = (() => {
       open,
       menu,
       key: (e) => {
+        if (e.key === 'Enter' && e.altKey) { act('properties'); return true; }
         const action = !e.shiftKey && { F2: 'rename', F4: 'edit', Delete: 'delete', F5: 'refresh', Backspace: 'up' }[e.key];
         if (action === 'edit' && (e.altKey || e.ctrlKey)) return false;
         if (action) act(action);

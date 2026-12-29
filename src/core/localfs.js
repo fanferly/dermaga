@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 'use strict';
 /*
- * The local computer as the window may see it: list, new folder, rename, Recycle Bin and
- * reveal. Nothing here reads file contents or runs a file. `trash` and `reveal` are injected.
+ * The local computer as the window may see it: list, new folder, rename, Recycle Bin,
+ * reveal and properties. No file contents leave this module (only a checksum of them), and
+ * nothing is run. `trash` and `reveal` are injected.
  */
 const fs = require('fs');
+const crypto = require('crypto');
 const nodePath = require('path');
-const { safeLocalName, isEntryName } = require('./paths');
+const { safeLocalName, isEntryName, isNetworkPath } = require('./paths');
 const { pool } = require('./files');
 
 const fsp = fs.promises;
@@ -128,7 +130,79 @@ function createLocal({ platform = process.platform, trash, reveal, places = () =
     return names.map((n) => p.join(base, entryName(n, platform)));
   };
 
+  const abandoned = (signal) => { if (signal?.aborted) throw Object.assign(new Error('Cancelled'), { cancelled: true }); };
+
+  async function info(dir, name) {
+    const [path] = paths(dir, [name]);
+    const st = await fsp.lstat(path).catch((e) => { throw explain(e, `Cannot read ${name}`); });
+    const out = { size: st.size, mtime: Math.floor(st.mtimeMs / 1000), atime: Math.floor(st.atimeMs / 1000), type: st.isSymbolicLink() ? 'link' : st.isDirectory() ? 'dir' : 'file' };
+    if (out.type === 'link') {
+      out.link = await fsp.readlink(path).catch(() => '');
+      /* A link to another computer is not followed just to describe it. */
+      const target = isNetworkPath(out.link, platform) ? null : await fsp.stat(path).catch(() => null);
+      if (target) out.targetDir = target.isDirectory();
+      else out.broken = true;
+    }
+    return out;
+  }
+
+  /* What a folder holds; links are counted as files and never entered. */
+  async function measure(dir, name, signal, progress = () => {}) {
+    const [root] = paths(dir, [name]);
+    const total = { bytes: 0, files: 0, folders: 0, unread: 0 };
+    const waiting = [root];
+    while (waiting.length) {
+      abandoned(signal);
+      const folder = waiting.pop();
+      let entries;
+      try { entries = await fsp.readdir(folder, { withFileTypes: true }); } catch (e) {
+        if (folder === root) throw explain(e, `Cannot read ${name}`);
+        total.unread++;
+        continue;
+      }
+      await pool(entries, 64, async (entry) => {
+        const full = p.join(folder, entry.name);
+        if (entry.isDirectory() && !entry.isSymbolicLink()) {
+          total.folders++;
+          waiting.push(full);
+          return;
+        }
+        total.files++;
+        /* Added after the answer is in: others add while this one waits. */
+        const st = await fsp.lstat(full).catch(() => null);
+        total.bytes += st?.size || 0;
+      });
+      progress(total);
+    }
+    abandoned(signal);
+    return total;
+  }
+
+  async function hash(dir, name, signal, progress = () => {}) {
+    const [path] = paths(dir, [name]);
+    /* Looked at before it is opened: a pipe would never come to an end. */
+    const st = await fsp.stat(path).catch((e) => { throw explain(e, `Cannot read ${name}`); });
+    if (!st.isFile()) throw new Error('Only regular files have a checksum');
+    const sum = crypto.createHash('sha256');
+    let done = 0;
+    try {
+      for await (const chunk of fs.createReadStream(path, { highWaterMark: 1 << 20 })) {
+        abandoned(signal);
+        sum.update(chunk);
+        done += chunk.length;
+        progress(done, st.size);
+      }
+    } catch (e) {
+      throw e.cancelled ? e : explain(e, `Cannot read ${name}`);
+    }
+    abandoned(signal);
+    return { hash: sum.digest('hex') };
+  }
+
   return {
+    info,
+    measure,
+    hash,
     check,
     list,
     paths,

@@ -378,6 +378,12 @@ pre { background: var(--night); border-radius: 6px; padding: 8px; margin: 0; max
 .strong { font-weight: 600; }
 .names li { unicode-bidi: isolate; }
 .names { margin: 0; padding-left: 18px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
+dialog.properties { width: 640px; }
+.properties .modal-body { gap: 4px; }
+.prop { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.prop-label { flex: none; width: 92px; color: var(--muted); font-size: 12px; }
+.prop-value { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; unicode-bidi: isolate; max-height: 60px; overflow: auto; }
+.prop button { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
 .perm-row { display: grid; grid-template-columns: 70px repeat(3, 1fr); align-items: center; }
 .import-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 dialog label.import-row { display: grid; grid-template-columns: 16px minmax(0, 1.6fr) minmax(0, 1fr) 84px; flex-direction: row; align-items: center; gap: 8px; padding: 4px 10px; }

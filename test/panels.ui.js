@@ -126,7 +126,7 @@ module.exports = async (ctx) => {
 
   await step('the "…" menu: hidden files, select all; the upload dialogs are in it', async () => {
     await page().click('#panel [data-act=more]');
-    assert.deepStrictEqual(await page().locator('#menu .menu-label').allInnerTexts(), ['Hidden files', 'Open in terminal', 'Select all', 'Upload files…', 'Upload folders…', 'Collapse files']);
+    assert.deepStrictEqual(await page().locator('#menu .menu-label').allInnerTexts(), ['Hidden files', 'Open in terminal', 'Select all', 'Properties…', 'Upload files…', 'Upload folders…', 'Collapse files']);
     await page().getByRole('menuitemcheckbox', { name: 'Hidden files' }).click();
     await remoteRow('.hidden').waitFor();
     await page().click('#panel [data-act=more]');
@@ -137,7 +137,7 @@ module.exports = async (ctx) => {
     await page().getByRole('menuitem', { name: 'Select all' }).click();
     assert.match(await page().locator('#filecount').innerText(), /^5 items \(1 hidden\), 5 selected$/);
     await page().click('#localpanel [data-local=more]');
-    assert.deepStrictEqual(await page().locator('#menu .menu-label').allInnerTexts(), ['Hidden files', 'Select all']);
+    assert.deepStrictEqual(await page().locator('#menu .menu-label').allInnerTexts(), ['Hidden files', 'Select all', 'Properties…']);
     await page().keyboard.press('Escape');
   });
 
@@ -345,5 +345,60 @@ module.exports = async (ctx) => {
     await page().mouse.up();
     await sleep(200);
     assert.strictEqual(await page().locator('#file-drag-label').count(), 0);
+  });
+
+  const prop = (label) => page().locator(`dialog.properties [data-prop="${label}"]`);
+  const value = (label) => prop(label).locator('.prop-value').innerText();
+  const copied = () => ctx.app.evaluate(({ clipboard }) => clipboard.readText());
+
+  await step('properties of a file on the server: facts, copy, checksum, permissions', async () => {
+    await size(1280, 800);
+    await remoteRow('server.js').click();
+    await remoteRow('server.js').click({ button: 'right' });
+    await page().getByRole('menuitem', { name: 'Properties…' }).click();
+    await page().locator('dialog.properties').waitFor();
+    assert.strictEqual(await value('Name'), 'server.js');
+    assert.strictEqual(await value('Path'), `${remote}/server.js`);
+    assert.strictEqual(await value('Size'), '1.3 KB (1,300 bytes)');
+    assert.strictEqual(await value('Permissions'), '-rw-r--r-- (644)');
+    assert.strictEqual(await value('Owner'), `${server.user} (${server.uid})`);
+    await prop('Path').locator('button').click();
+    await until(async () => (await copied()) === `${remote}/server.js`, 'path copied');
+    await prop('SHA-256').getByRole('button', { name: 'Calculate sha-256' }).click();
+    await until(async () => /^[0-9a-f]{64}$/.test(await value('SHA-256')), 'checksum');
+    assert.strictEqual(await value('SHA-256'), ctx.sha(path.join(remote, 'server.js')));
+    await prop('SHA-256').getByRole('button', { name: 'Copy sha-256' }).click();
+    await until(async () => (await copied()) === ctx.sha(path.join(remote, 'server.js')), 'checksum copied');
+    await shot('p2-properties');
+    await prop('Permissions').getByRole('button').click();
+    await page().locator('dialog').last().locator('input[type=text]').fill('600');
+    await dialogButton('Apply').click();
+    await until(async () => (await value('Permissions')) === '-rw------- (600)', 'mode shown');
+    assert.strictEqual(fs.statSync(path.join(remote, 'server.js')).mode & 0o777, 0o600);
+    await dialogButton('Close').click();
+    await until(async () => (await remoteRow('server.js').locator('.mode').innerText()) === '-rw-------', 'listing');
+  });
+
+  await step('properties of folders and local files: size on request', async () => {
+    await remoteRow('config').click();
+    await page().keyboard.press('Alt+Enter');
+    await page().locator('dialog.properties').waitFor();
+    assert.strictEqual(await value('Type'), 'Folder');
+    await prop('Size').getByRole('button', { name: 'Calculate size' }).click();
+    await until(async () => (await value('Size')) === '1 B (1 byte) in 1 file and 0 folders', 'size');
+    assert.strictEqual(await prop('SHA-256').count(), 0);
+    await dialogButton('Close').click();
+    await localRow('server.js').click({ button: 'right' });
+    await page().getByRole('menuitem', { name: 'Properties…' }).click();
+    await prop('SHA-256').getByRole('button', { name: 'Calculate sha-256' }).click();
+    await until(async () => (await value('SHA-256')) === ctx.sha(path.join(pc, 'server.js')), 'local checksum');
+    assert.strictEqual(await value('Path'), path.join(pc, 'server.js'));
+    await dialogButton('Close').click();
+    /* With nothing selected: the folder that is shown. */
+    await page().locator('#filelist').click({ position: { x: 100, y: 250 } });
+    await page().click('#panel [data-act=more]');
+    await page().getByRole('menuitem', { name: 'Properties…' }).click();
+    assert.strictEqual(await value('Name'), 'panels');
+    await dialogButton('Close').click();
   });
 };

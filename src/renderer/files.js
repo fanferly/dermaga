@@ -264,6 +264,23 @@ const Files = (() => {
     if (ok) await serverOperation(t, dir, 'Move', api.moveFiles(t.id, dir, names, folder));
   }
 
+  /* The selected item, or with nothing selected the folder that is shown. */
+  function propertyTarget() {
+    if (tab?.status !== 'connected' || !tab.files?.loaded) return null;
+    const dir = tab.files.path;
+    const items = list.selection();
+    if (items.length === 1) return { dir, name: items[0].name, entry: items[0] };
+    if (items.length || dir === '/') return null;
+    return { dir: parent(dir), name: dir.slice(dir.lastIndexOf('/') + 1), entry: null };
+  }
+  function properties() {
+    const what = propertyTarget();
+    if (!what) return;
+    const t = tab;
+    const shown = state(t).path;
+    Properties.remote(t.id, what, () => { if (t.status === 'connected' && state(t).path === shown) load(t, shown, true); });
+  }
+
   /* The two panels. */
   function uploadFrom(localDir, names, remoteDir) {
     if (!tab || tab.status !== 'connected' || !tab.files?.loaded) return toast('Connect to a server first.', 'info');
@@ -288,6 +305,7 @@ const Files = (() => {
       { label: 'Hidden files', checked: !!App.settings.showHidden, run: () => act('hidden') },
       { label: 'Open in terminal', disabled: !ready, run: () => act('cd') },
       { label: 'Select all', key: 'Ctrl+A', disabled: !ready, run: () => { list.selectAll(); $('#filelist').focus(); } },
+      { label: 'Properties…', key: 'Alt+Enter', disabled: !propertyTarget(), run: () => act('properties') },
       null,
       { label: 'Upload files…', disabled: !ready, run: () => uploadItems()[0].run() },
       { label: 'Upload folders…', disabled: !ready, run: () => uploadItems()[1].run() },
@@ -354,41 +372,10 @@ const Files = (() => {
       case 'edit': return items.length === 1 ? edit(items[0], 'default') : undefined;
       case 'duplicate': return names.length ? duplicate(items) : undefined;
       case 'move': return names.length ? moveTo(items) : undefined;
-      case 'chmod': return names.length ? permissionsDialog(items).then((mode) => (mode === null ? undefined : after(api.chmodFiles(t.id, dir, names, mode)))) : undefined;
+      case 'properties': return properties();
+      case 'chmod': return names.length ? Properties.permissions(items).then((mode) => (mode === null ? undefined : after(api.chmodFiles(t.id, dir, names, mode)))) : undefined;
       default: return undefined;
     }
-  }
-
-  async function permissionsDialog(items) {
-    let mode = items[0].mode & 0o7777;
-    const octal = el('input', { type: 'text', value: mode.toString(8).padStart(3, '0'), maxlength: '4', spellcheck: 'false' });
-    const boxes = [];
-    const rows = ['Owner', 'Group', 'Others'].map((who, i) => {
-      const cells = ['Read', 'Write', 'Execute'].map((what, j) => {
-        const bit = 1 << ((2 - i) * 3 + (2 - j));
-        const box = el('input', { type: 'checkbox', checked: !!(mode & bit), 'aria-label': `${who} ${what}` });
-        box.addEventListener('change', () => {
-          mode = box.checked ? mode | bit : mode & ~bit;
-          octal.value = mode.toString(8).padStart(3, '0');
-        });
-        boxes.push([box, bit]);
-        return el('label', { class: 'check' }, box, el('span', { text: what }));
-      });
-      return el('div', { class: 'perm-row' }, el('strong', { text: who }), cells);
-    });
-    octal.addEventListener('input', () => {
-      if (!/^[0-7]{3,4}$/.test(octal.value)) return;
-      mode = parseInt(octal.value, 8);
-      for (const [box, bit] of boxes) box.checked = !!(mode & bit);
-    });
-    const ok = await modal({
-      title: items.length === 1 ? `Permissions of ${Panel.clean(items[0].name)}` : `Permissions of ${items.length} items`,
-      body: [...rows, el('label', {}, el('span', { text: 'Octal value' }), octal)],
-      cancelValue: false,
-      submit: () => (/^[0-7]{3,4}$/.test(octal.value) ? null : 'Enter 3 or 4 digits from 0 to 7.'),
-      buttons: [{ label: 'Cancel', value: false }, { label: 'Apply', value: true, primary: true }],
-    }).promise;
-    return ok ? parseInt(octal.value, 8) : null;
   }
 
   const uploadItems = () => {
@@ -417,6 +404,7 @@ const Files = (() => {
       { label: 'Rename…', key: 'F2', disabled: items.length !== 1, run: () => act('rename') },
       { label: 'Delete…', key: 'Del', danger: true, run: () => act('delete') },
       { label: 'Permissions…', run: () => act('chmod') },
+      { label: 'Properties…', key: 'Alt+Enter', disabled: items.length !== 1, run: () => act('properties') },
       null,
       { label: 'Copy path', run: () => act('copy') },
       { label: 'Open in terminal', run: () => act('cd', 'menu') },
@@ -425,6 +413,7 @@ const Files = (() => {
       ...uploadItems(),
       { label: 'Refresh', key: 'F5', run: () => act('refresh') },
       null,
+      { label: 'Properties…', key: 'Alt+Enter', run: () => act('properties') },
       { label: 'Copy path', run: () => act('copy') },
       { label: 'Open in terminal', run: () => act('cd') },
       { label: 'Set default editor…', run: Editing.defaultEditor },
@@ -432,6 +421,7 @@ const Files = (() => {
   }
 
   function key(e) {
+    if (e.key === 'Enter' && e.altKey) { act('properties'); return true; }
     const action = e.shiftKey ? { F5: 'duplicate', F6: 'move' }[e.key] : { F2: 'rename', F4: 'edit', Delete: 'delete', F5: 'refresh', Backspace: 'up' }[e.key];
     /* Alt+F4 closes the window; it must not open an editor on the way. */
     if (action === 'edit' && (e.altKey || e.ctrlKey)) return false;

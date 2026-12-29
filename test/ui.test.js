@@ -874,7 +874,7 @@ async function until(check, what, timeout = 20000) {
     });
 
     await require('./panels.ui')({
-      step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
+      step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
       get page() { return page; },
       get app() { return app; },
     });

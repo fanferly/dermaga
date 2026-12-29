@@ -65,6 +65,15 @@ contextBridge.exposeInMainWorld('dermaga', {
   deleteFiles: call('files:delete'),
   chmodFiles: call('files:chmod'),
 
+  fileInfo: call('props:info'),
+  folderSize: call('props:size'),
+  fileHash: call('props:hash'),
+  localInfo: call('local:info'),
+  localSize: call('local:size'),
+  localHash: call('local:hash'),
+  stopJob: send('props:cancel'),
+  onJobProgress: listen('props:progress'),
+
   uploadDialog: call('transfer:upload-dialog'),
   /* Paths come only from real dropped File objects; the page cannot name a local path. */
   uploadDropped(tabId, remoteDir, files) {

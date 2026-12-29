@@ -17,6 +17,7 @@ const updates = require('./core/updates');
 const startup = require('./core/startup');
 const { TransferQueue } = require('./core/transfers');
 const files = require('./core/files');
+const bulk = require('./core/bulk');
 const { cdCommand, isEntryName, isNetworkPath, joinRemote } = require('./core/paths');
 const importers = require('./core/importers');
 const exchange = require('./core/exchange');
@@ -50,6 +51,8 @@ const operations = new Map();
 let nextOperation = 1;
 /* What recent moves in the server list changed, so that each can be undone. */
 const moves = new Map();
+/* Folder sizes and checksums being worked out, by the id the window gave. */
+const jobs = new Map();
 /* The connections of the server form: one test, and one folder dialog. */
 let testing = null;
 let browsing = null;
@@ -309,6 +312,7 @@ async function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
   for (const op of operations.values()) if (op.tabId === id) op.abort.abort();
+  for (const job of jobs.values()) if (job.tabId === id) job.abort.abort();
   cancelPrompts(id);
   /* Uploads of edited files need the connection, so they are settled first. */
   await edits.release(ownedBy(t));
@@ -623,6 +627,7 @@ function registerIpc() {
     await t.queue.addDownloads(remoteDir(remote), names(list), target, conflict(t), links(t, 'down'));
   });
 
+  registerPropertiesIpc();
   registerProbeIpc();
   registerLocalIpc();
   registerUpdateIpc();
@@ -639,6 +644,70 @@ function registerIpc() {
   });
   handle('clipboard:read', () => clipboard.readText());
   listen('clipboard:write', (text) => { if (typeof text === 'string' && text) clipboard.writeText(text); });
+}
+
+/* ---------- properties: size and checksum on request ---------- */
+const PROGRESS_MS = 150;
+
+/*
+ * Runs work that can be stopped by the window, by closing its tab, or by quitting. Progress
+ * goes to the window a few times a second. Resolves {cancelled: true} when stopped.
+ */
+async function job(requestId, tabId, work) {
+  const id = str(requestId, 64);
+  if (jobs.has(id)) throw new Error('Invalid argument');
+  const abort = new AbortController();
+  jobs.set(id, { tabId, abort });
+  let sent = 0;
+  const progress = (...data) => {
+    if (Date.now() - sent < PROGRESS_MS) return;
+    sent = Date.now();
+    send('props:progress', id, ...data);
+  };
+  try {
+    return await work(abort.signal, progress);
+  } catch (e) {
+    if (e.cancelled || abort.signal.aborted) return { cancelled: true };
+    throw e;
+  } finally {
+    jobs.delete(id);
+  }
+}
+
+function registerPropertiesIpc() {
+  const target = (dir, name) => joinRemote(remoteDir(dir), str(name));
+  handle('props:info', async (id, dir, name) => {
+    const { session } = tab(id);
+    return bulk.info(await session.sftp(), target(dir, name));
+  });
+  handle('props:size', (requestId, id, dir, name) => {
+    const t = tab(id);
+    const path = target(dir, name);
+    return job(requestId, t.id, async (signal, progress) => bulk.folderSize(await t.session.sftp(), path, signal, (total) => progress(total)));
+  });
+  handle('props:hash', (requestId, id, dir, name) => {
+    const t = tab(id);
+    const path = target(dir, name);
+    return job(requestId, t.id, async (signal, progress) => bulk.remoteHash({
+      sftp: await t.session.sftp(),
+      exec: (command, s) => t.session.exec(command, s),
+      canExec: () => t.session.canExec(),
+      signal,
+      progress: (done, total) => progress({ done, total }),
+    }, path));
+  });
+  handle('local:info', (dir, name) => local.info(str(dir, 32000), str(name)));
+  handle('local:size', (requestId, dir, name) => {
+    str(dir, 32000);
+    str(name);
+    return job(requestId, null, (signal, progress) => local.measure(dir, name, signal, (total) => progress(total)));
+  });
+  handle('local:hash', (requestId, dir, name) => {
+    str(dir, 32000);
+    str(name);
+    return job(requestId, null, (signal, progress) => local.hash(dir, name, signal, (done, total) => progress({ done, total })));
+  });
+  listen('props:cancel', (requestId) => jobs.get(str(requestId, 64))?.abort.abort());
 }
 
 /* ---------- local computer ---------- */
@@ -1035,6 +1104,7 @@ function createWindow() {
     for (const id of [...tabs.keys()]) closeTab(id);
     stopTest();
     closeBrowse();
+    for (const work of jobs.values()) work.abort.abort();
   });
   win.on('close', (e) => {
     if (closeConfirmed || (!isBusy() && !edits.list().length && !closing.size && !localTabs().some((t) => t.session.hasProcesses()))) return;
