@@ -861,6 +861,12 @@ async function until(check, what, timeout = 20000) {
       get app() { return app; },
     });
 
+    await require('./groups.ui')({
+      step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+
     await step('navigation away from the app is blocked', async () => {
       const current = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getURL());
       const url = await current();

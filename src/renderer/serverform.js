@@ -170,7 +170,7 @@ const ServerForm = (() => {
       const auth = el('select', {}, [['password', 'Password'], ['key', 'Private key'], ['ask', 'Ask every time']]
         .map(([value, text]) => el('option', { value, text, selected: value === s.auth })));
       const keyPath = input(s.keyPath);
-      const choose = el('button', { type: 'button', text: 'Browse…', 'aria-label': 'Browse for the key file', onclick: () => guard(api.chooseKeyFile().then((p) => {
+      const choose = el('button', { type: 'button', text: 'Browse…', onclick: () => guard(api.chooseKeyFile().then((p) => {
         if (!p) return;
         keyPath.value = p;
         keyPath.dispatchEvent(new Event('input', { bubbles: true }));
