@@ -44,6 +44,7 @@ const Sidebar = (() => {
     render();
     Tabs.renderEmpty();
     Tabs.renderRail();
+    Files.renderHead();
   }
 
   const address = (s) => (s.kind === 'wsl' ? `${s.username ? `${s.username}@` : ''}${s.distro} (WSL)` : `${s.username ? `${s.username}@` : ''}${s.host}:${s.port}`);
@@ -750,6 +751,7 @@ const Sidebar = (() => {
 
   return {
     init, reload, render, edit, newGroup, importMenu, markConnected, groupOf,
+    server: (id) => server(id),
     count: () => data.servers.length,
     name: (id) => server(id)?.name,
     address: (id) => { const s = server(id); return s ? address(s) : ''; },

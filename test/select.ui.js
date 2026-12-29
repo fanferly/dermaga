@@ -27,6 +27,7 @@ module.exports = async (ctx) => {
   const selected = async (side) => (await page().locator(`${side.list} .file.selected`).evaluateAll((n) => n.map((x) => x.title))).sort();
   const countText = (side) => page().locator(side.count).innerText();
   const goto = async (side, dir, first) => {
+    await page().click(`${side.box} ~ .edit-path`);
     await page().fill(side.box, dir);
     await page().press(side.box, 'Enter');
     await until(async () => (await page().inputValue(side.box)) === dir && (await row(side, first).count()) === 1, `${side.name} ${dir}`);

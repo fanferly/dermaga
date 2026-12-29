@@ -38,18 +38,8 @@ textarea { resize: vertical; }
 #app:not(.local):not(.localtab) > #localpanel, #app:not(.local) > #gutter, #app:not(.local) > #hsplit { display: none; }
 /* A local terminal: This PC stands where the server panel does. */
 #app.localtab > #panel, #app.localtab.no-panel > #localpanel { display: none; }
-#app:not(.localtab) [data-local=cd], #app:not(.localtab) [data-local=follow], #app:not(.localtab) [data-local=collapse] { display: none; }
+#app:not(.localtab) [data-local=follow] { display: none; }
 #app.localtab [data-local=upload] { display: none; }
-/* A local tab has more buttons here (terminal, follow, collapse): in a narrow panel they stay on one row. */
-#app.localtab > #localpanel { container: thispc / inline-size; }
-@container thispc (max-width: 340px) {
-  #app.localtab #localpanel .panel-tools { gap: 1px; padding-inline: 5px; }
-  #app.localtab #localpanel .side-title { display: none; }
-  #app.localtab #localpanel .panel-tools button.tool { width: 26px; }
-  #app.localtab #localpanel .panel-tools button.tool::before { inset: -4px -.5px; }
-  #app.localtab #local-drive { max-width: 46px; padding-inline: 2px; }
-}
-
 /* With "Local": terminal on top, this computer and the server side by side below. */
 #app.local { grid-template-columns: var(--sidebar) 4px minmax(0, var(--split-a)) 4px minmax(0, var(--split-b)); grid-template-rows: var(--top) 4px minmax(0, 1fr); }
 #app.local > #sidebar { grid-column: 1; grid-row: 1 / -1; }
@@ -191,12 +181,34 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 #localpanel.dropping::after { content: "Drop to download here"; }
 #panel.dropping::after { content: "Drop to upload here"; }
 #panel.dropping::after, #localpanel.dropping::after { position: absolute; inset: 4px; border: 2px dashed var(--spark); border-radius: 10px; background: rgba(14,15,18,.85); display: flex; align-items: center; justify-content: center; font-size: 15px; pointer-events: none; z-index: 4; }
-.panel-tools { display: flex; flex-wrap: wrap; gap: 8px 4px; padding: 6px 8px; }
+.panel-head { display: flex; flex: none; align-items: center; gap: 8px; height: 34px; padding: 0 10px; white-space: nowrap; overflow: hidden; }
+.head-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; unicode-bidi: isolate; }
+.head-sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; unicode-bidi: isolate; }
+.head-group { flex: 0 1 auto; min-width: 40px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; margin-left: auto; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--group, var(--muted)); font-size: 11px; unicode-bidi: isolate; }
+.status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.status-dot[data-state=connected] { background: #5fd38a; }
+.status-dot[data-state=connecting] { background: var(--spark); }
+/* Not connected is a ring, so that it does not rest on colour alone. */
+.status-dot[data-state=closed], .status-dot[data-state=error] { background: transparent; border: 2px solid var(--muted); }
+.status-dot[data-state=error] { border-color: var(--rose); }
+.panel-tools { display: flex; flex: none; flex-wrap: nowrap; gap: 4px; padding: 0 8px 6px; min-width: 0; overflow: hidden; padding-top: 4px; }
+.panel-tools > * { flex: none; }
 .panel-tools button { font-size: 12px; }
-.crumbs { display: flex; align-items: center; overflow-x: auto; white-space: nowrap; padding: 0 6px; min-height: 26px; scrollbar-width: none; color: var(--muted); flex: none; }
-.crumbs button { background: transparent; border: 0; padding: 2px 5px; }
-@media (hover: hover) and (pointer: fine) { .crumbs button:hover { color: var(--spark); } }
-.pathbox { margin: 0 8px 6px; width: calc(100% - 16px) !important; font-size: 12px; }
+.panel-tools .over { display: none; }
+.panel-tools.tight .tool-label { display: none; }
+.panel-tools.tight button.tool.labelled { width: 28px; padding: 0; }
+.pathrow { display: flex; flex: none; align-items: center; height: 30px; margin: 0 8px 6px; background: var(--night); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; font-size: 12px; }
+.pathrow:focus-within { border-color: var(--spark); }
+.pathrow button.edit-path { flex: none; margin-left: auto; color: var(--muted); }
+.pathrow button.edit-path::before { inset: -1px; }
+.crumbs { display: flex; flex: 1; align-self: stretch; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; padding: 0 0 0 4px; color: var(--muted); cursor: text; }
+.crumbs.squeeze button { flex: 0 1 auto; }
+.crumbs button { flex: none; min-width: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; background: transparent; border: 0; padding: 2px 4px; color: var(--muted); unicode-bidi: isolate; }
+.crumbs button:last-child { color: var(--ink); }
+.crumbs button.crumb-more { flex: none; }
+.crumbs .sep { flex: none; }
+@media (hover: hover) and (pointer: fine) { .crumbs button:hover:not(:disabled) { color: var(--spark); } }
+.pathrow .pathbox { flex: 1; min-width: 0; height: 28px; background: transparent; border: 0; padding: 0 8px; outline: 0; }
 .columns, .file { display: grid; grid-template-columns: minmax(0, 1fr) 50px 76px 66px; align-items: center; column-gap: 6px; padding: 0 8px; }
 .columns { border-block: 1px solid var(--line); height: 26px; flex: none; overflow-y: scroll; }
 .columns button { background: transparent; border: 0; padding: 0; text-align: left; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
@@ -227,15 +239,13 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .panel-message.over { top: auto; bottom: 0; background: var(--surface); padding: 4px 12px; }
 .filecount { border-top: 1px solid var(--line); padding: 3px 8px; color: var(--muted); font-size: 11px; min-height: 22px; flex: none; }
 
-#localpanel .panel-tools { gap: 3px; padding-inline: 6px; }
 /* Both file lists need the height more than the finished transfers do. */
 body:has(#app.local) #transfers { max-height: 20vh; }
 #local-columns, #locallist .file { grid-template-columns: minmax(0, 1fr) 56px 76px; }
 .file.drop { background: rgba(56,182,224,.35); box-shadow: inset 0 0 0 1px var(--spark); }
-.side-title { align-self: center; margin-right: 2px; white-space: nowrap; }
-#local-drive { width: auto; max-width: 110px; height: 28px; padding: 2px 6px; font-size: 12px; }
+#local-drive { width: auto; max-width: 90px; height: 28px; padding: 2px 6px; font-size: 12px; background: #22252c; border-color: var(--line); }
 /* A short window keeps the room for the files. */
-@media (max-height: 660px) { #app.local .crumbs { display: none; } #app.local .panel-tools { padding-block: 3px; } #app.local .pathbox { margin-bottom: 3px; } }
+@media (max-height: 660px) { #app.local .panel-head { height: 24px; } #app.local .panel-tools { padding-block: 2px 3px; } #app.local .pathrow { margin-bottom: 3px; } }
 
 #operations, #editing { flex: none; border-top: 1px solid var(--line); background: var(--surface); }
 .operation { display: flex; align-items: center; gap: 10px; padding: 3px 10px; }
@@ -372,14 +382,15 @@ dialog label.import-row > .details { grid-column: 2 / -1; display: flex; flex-wr
 .about .legal { max-width: 320px; margin-top: 8px; font-size: 12px; text-align: center; }
 
 .menu { position: fixed; z-index: 20; max-height: calc(100vh - 8px); overflow-y: auto; min-width: 190px; max-width: 320px; background: #22252c; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
-.menu button[role=menuitem] { scroll-margin-block: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: transparent; border: 0; text-align: left; min-height: 28px; }
-.menu button[role=menuitem]:focus-visible, .menu button[aria-expanded=true] { background: rgba(56,182,224,.25); }
-@media (hover: hover) and (pointer: fine) { .menu button[role=menuitem]:hover:not(:disabled) { background: rgba(56,182,224,.25); } }
+.menu button[role^=menuitem] { scroll-margin-block: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: transparent; border: 0; text-align: left; min-height: 28px; }
+.menu button[role^=menuitem]:focus-visible, .menu button[aria-expanded=true] { background: rgba(56,182,224,.25); }
+@media (hover: hover) and (pointer: fine) { .menu button[role^=menuitem]:hover:not(:disabled) { background: rgba(56,182,224,.25); } }
 .menu button.danger { color: #ff8fab; }
 .menu .menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu kbd { font: inherit; color: var(--muted); padding-left: 16px; }
 .menu kbd:empty { display: none; }
-.menu .more, .menu .group-icon { display: flex; flex: none; }
+.menu .more, .menu .group-icon, .menu .tick { display: flex; flex: none; }
+.menu .tick { width: 14px; color: var(--spark); }
 .menu .more { color: var(--muted); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .menu-heading { padding: 4px 8px 6px; color: var(--muted); font-size: 12px; }
@@ -418,13 +429,17 @@ dialog label.import-row > .details { grid-column: 2 / -1; display: flex; flex-wr
 
 /* A press shows at once and fades when let go. */
 button { transition: background-color .1s; }
-button:active:not(:disabled), .menu button[role=menuitem]:active:not(:disabled) { background: #3a404b; transition: none; }
+button:active:not(:disabled), .menu button[role^=menuitem]:active:not(:disabled) { background: #3a404b; transition: none; }
 button.primary:active:not(:disabled) { background: #86d5f0; }
 .modal-buttons button:active:not(:disabled) { transform: scale(.98); }
 
 /* Dialogs, and menus opened from a button, come in; see ghost() for how they go. */
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } }
 dialog[open], .menu.pop { animation: pop-in 140ms ease-out; }
+
+
+/* Upload stands at the far end of This PC, its arrow after the word, towards the server. */
+#localpanel .panel-tools button[data-local=upload] { margin-left: auto; flex-direction: row-reverse; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

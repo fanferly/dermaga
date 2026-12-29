@@ -91,10 +91,12 @@ App.save = async (patch) => {
     setIcon(download, local ? 'arrow-left' : 'download');
     download.classList.toggle('labelled', local);
     $('.tool-label', download).hidden = !local;
+    const remote = Files.current()?.path;
+    $('[data-act=upload]').title = remote ? `Upload files or folders to ${Panel.clean(remote)}` : 'Upload files or folders';
     if (!local) {
       download.title = 'Download selected';
       download.disabled = !Files.ready();
-      return;
+      return Panel.fitAll();
     }
     const set = (button, why, what) => {
       button.disabled = !!why;
@@ -102,10 +104,11 @@ App.save = async (patch) => {
     };
     const connected = Files.ready() ? '' : 'Connect to a server first';
     set(upload, connected || (Local.selectedNames().length ? '' : 'Select files or folders on This PC to upload them'),
-      'Upload the selected items to the server folder');
+      `Upload to ${Panel.clean(remote || '')}`);
     set(download, connected || (Local.currentPath() ? '' : 'Open a folder on This PC first') ||
       (Files.selectedNames().length ? '' : 'Select files or folders on the server to download them'),
-    'Download the selected items to the folder on This PC');
+    `Download to ${Panel.clean(Local.currentPath() || '')}`);
+    return Panel.fitAll();
   };
 
   async function togglePanel() {
@@ -464,6 +467,13 @@ App.save = async (patch) => {
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) findServer();
+      return;
+    }
+    if (e.code === 'KeyL' && !e.shiftKey && !document.activeElement?.closest('.term-pane') && App.settings.panelOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (App.localTab() || (App.localMode() && document.activeElement?.closest('#localpanel'))) Local.editPath();
+      else Files.editPath();
       return;
     }
     const run = e.code === 'Tab' ? () => Tabs.cycle(e.shiftKey ? -1 : 1) : e.shiftKey && {

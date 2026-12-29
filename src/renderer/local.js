@@ -5,6 +5,7 @@
 const Local = (() => {
   let tab = null;
   let list = null;
+  let row = null;
   let roots = null;
   /* The panel also works with no session open. */
   const alone = {};
@@ -22,7 +23,10 @@ const Local = (() => {
   function show(next) {
     /* The other arrangement may already be in place, so what was shown before is asked. */
     if (list && $('#locallist').clientHeight) state().scroll = $('#locallist').scrollTop;
-    if (next !== tab) delete $('#local-path').dataset.typing;
+    if (next !== tab) {
+      delete $('#local-path').dataset.typing;
+      row?.close();
+    }
     tab = next;
     if (!App.showsLocal()) return;
     if (state().loaded) list.arrange(state());
@@ -154,12 +158,31 @@ const Local = (() => {
   }
 
   function placesMenu(button) {
-    const box = button.getBoundingClientRect();
+    /* A button that did not fit has no place of its own. */
+    const at = button.getClientRects().length ? button : $('#localpanel [data-local=more]');
+    const box = at.getBoundingClientRect();
     const places = (roots?.places || []).map((p) => ({ label: p.name, run: () => go(p.path) }));
     /* Opened only when asked for: it starts the distribution. */
     const distro = tab?.shell?.kind === 'wsl' && windows() ? tab.shell.id.slice('wsl:'.length) : '';
     if (distro) places.push({ label: `Home folders of ${distro}`, run: () => go(`\\\\wsl.localhost\\${distro}\\home`, { typed: true }) });
-    popupMenu(box.left, box.bottom + 4, places);
+    popupMenu(box.left, box.bottom + 4, places, { from: at });
+  }
+
+  function moreMenu(button) {
+    const spill = Panel.overflow($('#localpanel .panel-tools'));
+    const local = !!tab?.shell;
+    const at = button.getBoundingClientRect();
+    popupMenu(at.left, at.bottom + 4, [
+      ...spill, ...(spill.length ? [null] : []),
+      { label: 'Hidden files', checked: !!App.settings.localShowHidden, run: () => act('hidden') },
+      { label: 'Select all', key: 'Ctrl+A', disabled: !state().loaded, run: () => { list.selectAll(); $('#locallist').focus(); } },
+      ...(local ? [
+        { label: 'Open in terminal', disabled: tab.status !== 'connected' || !state().loaded, run: () => act('cd') },
+        null,
+        { label: 'Collapse files', key: 'Ctrl+Shift+E', run: () => act('collapse') },
+      ] : []),
+    ], { from: button });
+    $('#menu button')?.focus();
   }
 
   function syncDrive() {
@@ -171,27 +194,28 @@ const Local = (() => {
   function render() {
     const s = state();
     showPath($('#local-path'), s.loaded ? s.path : '');
+    row.setEnabled(true);
+    Panel.head($('#localpanel .panel-head'), { name: 'This PC', sub: windows() ? 'Windows' : 'Linux', group: null, state: null });
     for (const b of document.querySelectorAll('#localpanel [data-local]')) {
       const act = b.dataset.local;
-      b.disabled = act === 'hidden' || act === 'refresh' || act === 'follow' || act === 'collapse' ? false :
-        !s.loaded || (act === 'up' && !s.parent) || (act === 'cd' && tab?.status !== 'connected');
+      b.disabled = act === 'refresh' || act === 'follow' || act === 'more' ? false : !s.loaded || (act === 'up' && !s.parent);
     }
     renderFollow();
     $('#local-drive').hidden = !windows();
-    $('[data-local=hidden]').setAttribute('aria-pressed', String(!!App.settings.localShowHidden));
     syncDrive();
     crumbs(s.loaded ? s.path : null);
+    Panel.fitAll();
     list.render();
   }
 
   function crumbs(path) {
-    if (!path) return renderCrumbs($('#local-crumbs'), [], go);
+    if (!path) return Panel.crumbs($('#local-crumbs'), [], go);
     const sep = sepOf(path);
     const root = /^\\\\[^\\]+\\[^\\]+\\?|^[A-Za-z]:\\|^\//.exec(path)?.[0] || '';
     const parts = path.slice(root.length).split(sep).filter(Boolean);
     let at = root;
-    const nodes = [{ label: root, path: root }, ...parts.map((label) => ({ label, path: (at = join(at, label)) }))];
-    return renderCrumbs($('#local-crumbs'), nodes, go);
+    const nodes = [{ label: root === '/' ? root : root.replace(/\\$/, ''), path: root }, ...parts.map((label) => ({ label, path: (at = join(at, label)) }))];
+    return Panel.crumbs($('#local-crumbs'), nodes, go, sep);
   }
 
   const status = () => {
@@ -324,7 +348,7 @@ const Local = (() => {
       },
       dragData: (items) => ({ side: 'local', dir: state().path, names: items.map((e) => e.name) }),
     });
-    for (const b of panel.querySelectorAll('[data-local]')) b.addEventListener('click', () => act(b.dataset.local));
+    for (const b of panel.querySelectorAll('[data-local]')) b.addEventListener('click', () => (b.dataset.local === 'more' ? moreMenu(b) : act(b.dataset.local)));
     $('#local-places').addEventListener('click', (e) => placesMenu(e.currentTarget));
     $('#local-drive').addEventListener('change', (e) => go(e.target.value));
     watchPathBox($('#local-path'));
@@ -333,6 +357,8 @@ const Local = (() => {
       if (e.key === 'Enter' && e.target.value) go(e.target.value, { typed: true });
       if (e.key === 'Escape') e.target.value = state().path || '';
     });
+    row = Panel.pathRow({ row: $('#local-pathrow'), list: $('#locallist') });
+    new ResizeObserver(() => Panel.fit($('#localpanel .panel-tools'))).observe($('#localpanel .panel-tools'));
     panel.addEventListener('dragover', (e) => {
       const data = e.dataTransfer?.types.includes(Drag.type) ? Drag.data : null;
       const ok = data?.side === 'remote' && !tab?.shell && state().loaded;
@@ -352,5 +378,5 @@ const Local = (() => {
     });
   }
 
-  return { init, show, onStatus, terminalEnter, ensureLoaded, refresh, refreshOnFocus, selectedNames: () => list.selection().map((e) => e.name), currentPath: () => (state().loaded ? state().path : null) };
+  return { init, show, onStatus, terminalEnter, ensureLoaded, refresh, refreshOnFocus, editPath: () => row.edit(), selectedNames: () => list.selection().map((e) => e.name), currentPath: () => (state().loaded ? state().path : null) };
 })();

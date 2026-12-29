@@ -5,6 +5,7 @@ const Files = (() => {
   const FOLLOW_DELAY = 300;
   let tab = null;
   let list = null;
+  let row = null;
 
   const state = (t) => (t.files ||= newListState({ epoch: 0, termDir: undefined, followNote: '' }));
   const join = (dir, name) => (dir.endsWith('/') ? dir + name : `${dir}/${name}`);
@@ -14,7 +15,10 @@ const Files = (() => {
 
   function show(next) {
     if (tab?.files) tab.files.scroll = $('#filelist').scrollTop;
-    if (next !== tab) delete $('#path').dataset.typing;
+    if (next !== tab) {
+      delete $('#path').dataset.typing;
+      row?.close();
+    }
     tab = next;
     /* The hidden-files setting may have changed while another tab was in front. */
     if (tab?.files?.loaded) list.arrange(tab.files);
@@ -130,24 +134,37 @@ const Files = (() => {
     return type + out;
   }
 
+  /* Whose files these are: the server, its account and its group. */
+  function renderHead() {
+    const box = $('#panel .panel-head');
+    if (!tab || !tab.serverId) return Panel.head(box, { name: '', sub: '', group: null, state: null });
+    const s = Sidebar.server(tab.serverId);
+    const user = s?.username ? `${s.username}@` : '';
+    const sub = !s ? '' : s.kind === 'wsl' ? `${user}${s.distro} (WSL)` : `${user}${s.host}${s.port && s.port !== 22 ? `:${s.port}` : ''}`;
+    const state = { connected: 'Connected', connecting: 'Connecting', error: 'Connection error' }[tab.status];
+    return Panel.head(box, { name: tab.title, sub, group: Sidebar.groupOf(tab.serverId), state: state ? [tab.status, state] : ['closed', 'Disconnected'] });
+  }
+
   function render() {
     const ready = tab && state(tab).loaded;
     const s = tab ? state(tab) : null;
     $('#path').disabled = !tab || tab.status !== 'connected';
     showPath($('#path'), ready ? s.path : '');
+    row.setEnabled(tab?.status === 'connected');
+    renderHead();
     for (const b of document.querySelectorAll('#panel .panel-tools button')) {
       const act = b.dataset.act;
-      b.disabled = act !== 'hidden' && act !== 'follow' && act !== 'local' && act !== 'collapse' && (!tab || tab.status !== 'connected' || (!ready && act !== 'refresh' && act !== 'home'));
+      b.disabled = act !== 'follow' && act !== 'local' && act !== 'more' && (!tab || tab.status !== 'connected' || (!ready && act !== 'refresh' && act !== 'home'));
     }
-    $('[data-act=hidden]').setAttribute('aria-pressed', String(!!App.settings.showHidden));
     renderFollow();
     renderPath(ready ? s.path : null);
+    Panel.fitAll();
     list.render();
   }
 
   function renderPath(path) {
     const parts = path ? path.split('/').filter(Boolean) : [];
-    renderCrumbs($('#crumbs'), path ? [{ label: '/', path: '/' }, ...parts.map((label, i) => ({ label, path: `/${parts.slice(0, i + 1).join('/')}` }))] : [], go);
+    Panel.crumbs($('#crumbs'), path ? [{ label: '/', path: '/' }, ...parts.map((label, i) => ({ label, path: `/${parts.slice(0, i + 1).join('/')}` }))] : [], go);
   }
 
   function renderFollow() {
@@ -271,7 +288,27 @@ const Files = (() => {
     return guard(api.downloadLocal(tab.id, tab.files.path, chosen, localDir));
   }
 
+  /* The "…" menu: what has no button of its own, and the buttons that did not fit. */
+  async function moreMenu(button) {
+    const ready = tab?.status === 'connected' && !!tab.files?.loaded;
+    const spill = Panel.overflow($('#panel .panel-tools'));
+    const at = button.getBoundingClientRect();
+    popupMenu(at.left, at.bottom + 4, [
+      ...spill, ...(spill.length ? [null] : []),
+      { label: 'Hidden files', checked: !!App.settings.showHidden, run: () => act('hidden') },
+      { label: 'Open in terminal', disabled: !ready, run: () => act('cd') },
+      { label: 'Select all', key: 'Ctrl+A', disabled: !ready, run: () => { list.selectAll(); $('#filelist').focus(); } },
+      null,
+      { label: 'Upload files…', disabled: !ready, run: () => uploadItems()[0].run() },
+      { label: 'Upload folders…', disabled: !ready, run: () => uploadItems()[1].run() },
+      null,
+      { label: 'Collapse files', key: 'Ctrl+Shift+E', run: () => act('collapse') },
+    ], { from: button });
+    $('#menu button')?.focus();
+  }
+
   async function act(action, anchor) {
+    if (action === 'more') return moreMenu(anchor);
     if (action === 'hidden') {
       await App.save({ showHidden: !App.settings.showHidden });
       if (tab?.files) list.arrange(tab.files);
@@ -300,8 +337,8 @@ const Files = (() => {
         return name ? after(api.makeFolder(t.id, dir, name)) : undefined;
       }
       case 'upload': {
-        const box = anchor.getBoundingClientRect();
-        return popupMenu(box.left, box.bottom + 4, uploadItems());
+        const box = (anchor.getClientRects().length ? anchor : $('#panel [data-act=more]')).getBoundingClientRect();
+        return popupMenu(box.left, box.bottom + 4, uploadItems(), { from: anchor });
       }
       case 'download': return names.length ? guard(api.download(t.id, dir, names)) : toast('Select the files or folders to download first.', 'info');
       case 'cd': {
@@ -447,6 +484,8 @@ const Files = (() => {
       if (e.key === 'Enter' && e.target.value) go(e.target.value);
       if (e.key === 'Escape') e.target.value = tab?.files?.path || '';
     });
+    row = Panel.pathRow({ row: $('#pathrow'), list: $('#filelist') });
+    new ResizeObserver(() => Panel.fit($('#panel .panel-tools'))).observe($('#panel .panel-tools'));
 
     const ready = () => tab?.status === 'connected' && !!tab.files?.loaded;
     /* The folder row under the pointer, when it is one the drag can go into. */
@@ -496,7 +535,7 @@ const Files = (() => {
   }
 
   return {
-    init, show, onStatus, refresh, ensureLoaded, terminalEnter, uploadFrom, downloadTo,
+    init, show, onStatus, refresh, renderHead, editPath: () => row.edit(), ensureLoaded, terminalEnter, uploadFrom, downloadTo,
     selectedNames: () => list.selection().map((e) => e.name),
     ready: () => tab?.status === 'connected' && !!tab.files?.loaded,
     current: () => (tab?.files?.loaded ? { tabId: tab.id, path: tab.files.path } : null),

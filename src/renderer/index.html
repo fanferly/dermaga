@@ -60,21 +60,27 @@
     <div class="splitter" data-side="right" role="separator" aria-orientation="vertical" aria-label="File panel width" tabindex="0"></div>
     <div id="hsplit" role="separator" aria-orientation="horizontal" aria-label="Terminal height" tabindex="0"></div>
     <section id="localpanel" aria-label="This PC">
-      <div class="panel-tools">
-        <strong class="side-title">This PC</strong>
-        <select id="local-drive" aria-label="Drive"></select>
-        <button id="local-places" class="tool" data-icon="bookmark" aria-label="Places" title="Places: Desktop, Documents and Downloads"></button>
-        <button data-local="up" class="tool" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
-        <button data-local="refresh" class="tool" data-icon="refresh-cw" aria-label="Refresh" title="Refresh (F5)"></button>
-        <button data-local="hidden" class="tool" data-icon="eye" aria-label="Hidden files" title="Show hidden files" aria-pressed="false"></button>
-        <button data-local="mkdir" class="tool" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
-        <button data-local="upload" class="tool labelled" data-icon="arrow-right" aria-label="Upload"><span class="tool-label">Upload</span></button>
-        <button data-local="cd" class="tool" data-icon="square-terminal" aria-label="To terminal" title="Open this folder in the terminal"></button>
-        <button data-local="follow" class="tool" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
-        <button data-local="collapse" class="tool" data-icon="panel-right-close" aria-label="Collapse files" title="Collapse files (Ctrl+Shift+E)"></button>
+      <div class="panel-head">
+        <span class="status-dot" role="img" hidden></span>
+        <strong class="head-name">This PC</strong>
+        <span class="head-sub"></span>
+        <span class="head-group" hidden></span>
       </div>
-      <nav id="local-crumbs" class="crumbs" aria-label="Current folder on this PC"></nav>
-      <input id="local-path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path on this PC">
+      <div class="panel-tools">
+        <select id="local-drive" aria-label="Drive" title="Drive"></select>
+        <button id="local-places" class="tool" data-drop="4" data-icon="bookmark" aria-label="Places" title="Places and bookmarks" aria-haspopup="menu"></button>
+        <button data-local="up" class="tool" data-drop="3" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
+        <button data-local="refresh" class="tool" data-drop="2" data-icon="refresh-cw" aria-label="Refresh" title="Refresh (F5)"></button>
+        <button data-local="mkdir" class="tool" data-drop="1" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
+        <button data-local="follow" class="tool" data-drop="0" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
+        <button data-local="more" class="tool" data-icon="ellipsis" aria-label="More" title="More: hidden files, select all, properties" aria-haspopup="menu"></button>
+        <button data-local="upload" class="tool labelled" data-icon="arrow-right" aria-label="Upload"><span class="tool-label">Upload</span></button>
+      </div>
+      <div id="local-pathrow" class="pathrow">
+        <nav id="local-crumbs" class="crumbs" aria-label="Current folder on this PC"></nav>
+        <input id="local-path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path on this PC" hidden>
+        <button type="button" class="tool quiet edit-path" data-icon="pencil" aria-label="Edit path" title="Type a path (Ctrl+L)"></button>
+      </div>
       <div id="local-columns" class="columns">
         <button data-sort="name">Name</button>
         <button data-sort="size">Size</button>
@@ -91,21 +97,28 @@
       <button id="tab-remote" class="side-tab" aria-pressed="false">Server</button>
     </div>
     <section id="panel" aria-label="Files">
-      <div class="panel-tools">
-        <button data-act="up" class="tool" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
-        <button data-act="home" class="tool" data-icon="house" aria-label="Home" title="Home folder"></button>
-        <button data-act="refresh" class="tool" data-icon="refresh-cw" aria-label="Refresh" title="Refresh (F5)"></button>
-        <button data-act="hidden" class="tool" data-icon="eye" aria-label="Hidden files" title="Show hidden files" aria-pressed="false"></button>
-        <button data-act="mkdir" class="tool" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
-        <button data-act="upload" class="tool" data-icon="upload" aria-label="Upload" title="Upload files or folders"></button>
-        <button data-act="download" class="tool" data-icon="download" aria-label="Download" title="Download selected"><span class="tool-label" hidden>Download</span></button>
-        <button data-act="cd" class="tool" data-icon="square-terminal" aria-label="To terminal" title="Open this folder in the terminal"></button>
-        <button data-act="follow" class="tool" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
-        <button data-act="local" class="tool" data-icon="columns-2" aria-label="Local" title="Show this computer beside the server" aria-pressed="false"></button>
-        <button data-act="collapse" class="tool" data-icon="panel-right-close" aria-label="Collapse files" title="Collapse files (Ctrl+Shift+E)"></button>
+      <div class="panel-head">
+        <span class="status-dot" role="img" hidden></span>
+        <strong class="head-name"></strong>
+        <span class="head-sub"></span>
+        <span class="head-group" hidden></span>
       </div>
-      <nav id="crumbs" class="crumbs" aria-label="Current folder"></nav>
-      <input id="path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path">
+      <div class="panel-tools">
+        <button data-act="upload" class="tool" data-drop="6" data-menu="no" data-icon="upload" aria-label="Upload" title="Upload files or folders" aria-haspopup="menu"></button>
+        <button data-act="download" class="tool" data-icon="download" aria-label="Download" title="Download selected"><span class="tool-label" hidden>Download</span></button>
+        <button data-act="up" class="tool" data-drop="5" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
+        <button data-act="home" class="tool" data-drop="4" data-icon="house" aria-label="Home" title="Home folder"></button>
+        <button data-act="refresh" class="tool" data-drop="3" data-icon="refresh-cw" aria-label="Refresh" title="Refresh (F5)"></button>
+        <button data-act="mkdir" class="tool" data-drop="2" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
+        <button data-act="follow" class="tool" data-drop="1" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
+        <button data-act="local" class="tool" data-drop="0" data-icon="columns-2" aria-label="Local" title="Show this computer beside the server" aria-pressed="false"></button>
+        <button data-act="more" class="tool" data-icon="ellipsis" aria-label="More" title="More: hidden files, bookmarks, open in terminal, select all, properties" aria-haspopup="menu"></button>
+      </div>
+      <div id="pathrow" class="pathrow">
+        <nav id="crumbs" class="crumbs" aria-label="Current folder"></nav>
+        <input id="path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path" hidden>
+        <button type="button" class="tool quiet edit-path" data-icon="pencil" aria-label="Edit path" title="Type a path (Ctrl+L)"></button>
+      </div>
       <div id="columns" class="columns">
         <button data-sort="name">Name</button>
         <button data-sort="size">Size</button>
@@ -143,6 +156,7 @@
   <script src="serverform.js"></script>
   <script src="tabs.js"></script>
   <script src="filelist.js"></script>
+  <script src="panel.js"></script>
   <script src="files.js"></script>
   <script src="local.js"></script>
   <script src="editing.js"></script>

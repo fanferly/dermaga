@@ -20,6 +20,7 @@ module.exports = async (ctx) => {
   const localRow = (name) => page().locator(`#locallist .file[title="${name.replace(/(["\\])/g, '\\$1')}"]`);
   const shown = (selector) => page().locator(selector).isVisible();
   const goTo = async (dir) => {
+    await page().click('#local-path ~ .edit-path');
     await page().fill('#local-path', dir);
     await page().press('#local-path', 'Enter');
     await until(async () => (await panelPath()) === dir, dir);
@@ -59,7 +60,10 @@ module.exports = async (ctx) => {
     await see('left=0');
     assert.ok(await shown('#localpanel'));
     assert.ok(!(await shown('#panel')), 'the server panel is shown for a local tab');
-    for (const selector of ['[data-local=follow]', '[data-local=cd]', '[data-local=collapse]']) assert.ok(await shown(selector), selector);
+    assert.ok(await shown('[data-local=follow]'), 'follow');
+    await page().click('[data-local=more]');
+    for (const name of ['Open in terminal', 'Collapse files']) assert.ok(await page().getByRole('menuitem', { name }).count(), name);
+    await page().keyboard.press('Escape');
     assert.ok(!(await shown('[data-local=upload]')), 'there is nothing to upload to');
     assert.match(await page().locator('.tab.active').getAttribute('title'), /bash \(Running\)/);
     assert.strictEqual(settings().lastShell, 'login');
@@ -188,7 +192,8 @@ module.exports = async (ctx) => {
     await until(async () => (await tabs().count()) === 2, 'two tabs');
     await started();
     assert.ok(await shown('#localpanel') && !(await shown('#panel')));
-    await page().click('[data-local=collapse]');
+    await page().click('[data-local=more]');
+    await page().getByRole('menuitem', { name: 'Collapse files' }).click();
     await until(async () => !(await shown('#localpanel')), 'the panel to collapse');
     await page().keyboard.press('Control+Shift+E');
     await until(() => shown('#localpanel'), 'the panel to return');

@@ -101,6 +101,7 @@ function fakeEditor(dir) {
     }, `"${name}" in the list`);
   };
   const go = async (dir) => {
+    await page.click('#local-path ~ .edit-path');
     await page.fill('#local-path', dir);
     await page.press('#local-path', 'Enter');
     await until(async () => (await page.inputValue('#local-path')).toLowerCase() === dir.toLowerCase(), dir);

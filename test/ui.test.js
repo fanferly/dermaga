@@ -104,6 +104,10 @@ async function until(check, what, timeout = 20000) {
   const see = (text) => until(async () => (await terminalText()).includes(text), `"${text}" in the terminal`);
   const file = (name) => page.locator('#filelist .file', { has: page.locator('.label', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( ↪)?$`) }) });
   const connected = () => page.waitForSelector('.tab.active.connected', { timeout: 20000 });
+  const hiddenFiles = async () => {
+    await page.click('#panel [data-act=more]');
+    await page.getByRole('menuitemcheckbox', { name: 'Hidden files' }).click();
+  };
 
   try {
     await launch();
@@ -230,14 +234,15 @@ async function until(check, what, timeout = 20000) {
       await page.click('[data-act=refresh]');
       await file('demo folder').waitFor();
       assert.strictEqual(await file('.bashrc').count(), 0);
-      await page.click('[data-act=hidden]');
+      await hiddenFiles();
       await file('.bashrc').waitFor();
-      await page.click('[data-act=hidden]');
+      await hiddenFiles();
       await file('shortcut').dblclick();
       await file('n.txt').waitFor();
       assert.match(await page.inputValue('#path'), /shortcut$/);
       await page.locator('#filelist').press('Backspace');
       await file('demo folder').waitFor();
+      await page.click('#path ~ .edit-path');
       await page.fill('#path', '/no/such/folder');
       await page.press('#path', 'Enter');
       await page.waitForSelector('.toast');
@@ -318,7 +323,7 @@ async function until(check, what, timeout = 20000) {
       await file('.a').waitFor();
       assert.strictEqual(await footer(), '3 items');
       assert.ok(!(await message().isVisible()));
-      await page.click('[data-act=hidden]');
+      await hiddenFiles();
       await page.click('[data-act=home]');
       await file('truly-empty').dblclick();
       await message().getByText('This folder is empty.').waitFor();
@@ -474,6 +479,7 @@ async function until(check, what, timeout = 20000) {
       fs.mkdirSync(many);
       for (let i = 0; i < 5000; i++) fs.writeFileSync(path.join(many, `f${i}`), '');
       server.own(many);
+      await page.click('#path ~ .edit-path');
       await page.fill('#path', many);
       const start = Date.now();
       await page.press('#path', 'Enter');
@@ -863,6 +869,12 @@ async function until(check, what, timeout = 20000) {
 
     await require('./groups.ui')({
       step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+
+    await require('./panels.ui')({
+      step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
       get page() { return page; },
       get app() { return app; },
     });

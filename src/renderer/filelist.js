@@ -144,6 +144,13 @@ function createFileList(o) {
     mark();
   }
 
+  function selectAll() {
+    const s = o.state();
+    if (!s?.loaded) return;
+    for (const entry of s.view) s.selected.add(entry.name);
+    mark();
+  }
+
   const rowIndex = (e) => { const r = e.target.closest?.('.file'); return r && o.space.contains(r) ? Number(r.dataset.index) : -1; };
 
   /*
@@ -320,8 +327,7 @@ function createFileList(o) {
     }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') {
       e.preventDefault();
-      for (const entry of s.view) s.selected.add(entry.name);
-      mark();
+      selectAll();
       return;
     }
     if (o.key(e)) { e.preventDefault(); return; }
@@ -338,16 +344,5 @@ function createFileList(o) {
     });
   }
 
-  return { arrange, render, renderRows, renderMessage, selection, select, rowIndex };
-}
-
-/* A list of parts of a path, each one a button that opens it. */
-function renderCrumbs(box, parts, go) {
-  const nodes = [];
-  parts.forEach((part, i) => {
-    nodes.push(el('button', { text: part.label, title: part.label, onclick: () => go(part.path) }));
-    if (i > 0 && i < parts.length - 1) nodes.push(el('span', { text: '/' }));
-  });
-  box.replaceChildren(...nodes);
-  box.scrollLeft = box.scrollWidth;
+  return { arrange, render, renderRows, renderMessage, selection, select, selectAll, rowIndex };
 }

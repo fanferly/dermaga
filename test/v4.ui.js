@@ -54,6 +54,7 @@ module.exports = async (ctx) => {
     await around(bars.left, 'left');
     await around(bars.right, 'right');
     await page().click('[data-act=local]');
+    await page().click('#local-path ~ .edit-path');
     await page().fill('#local-path', local);
     await page().press('#local-path', 'Enter');
     await page().locator('#locallist .file', { hasText: 'two.txt' }).waitFor();
@@ -172,7 +173,8 @@ module.exports = async (ctx) => {
     await connect();
     const hidden = () => until(async () => !(await page().locator('#panel').isVisible()), 'collapsed');
     const shown = () => page().locator('#panel').waitFor();
-    await page().click('[data-act=collapse]');
+    await page().click('[data-act=more]');
+    await page().getByRole('menuitem', { name: 'Collapse files' }).click();
     await hidden();
     await until(() => settings().panelOpen === false, 'saved');
     await page().click('#btn-panel');

@@ -40,11 +40,13 @@ module.exports = async (ctx) => {
   const menuItem = (name) => page().getByRole('menuitem', { name });
   const settings = () => JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8'));
    const goLocal = async (dir) => {
+    await page().click('#local-path ~ .edit-path');
     await page().fill('#local-path', dir);
     await page().press('#local-path', 'Enter');
     await until(async () => (await page().inputValue('#local-path')) === dir, `local ${dir}`);
   };
   const goRemote = async (dir) => {
+    await page().click('#path ~ .edit-path');
     await page().fill('#path', dir);
     await page().press('#path', 'Enter');
     await until(async () => (await page().inputValue('#path')) === dir && (await page().locator('#filelist .file').count()) > 0, `remote ${dir}`);
@@ -137,7 +139,7 @@ module.exports = async (ctx) => {
     const tops = await page().evaluate(() => [...document.querySelector('#localpanel .panel-tools').children].filter((n) => n.getClientRects().length).map((n) => { const b = n.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
     assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `local toolbar wraps: ${tops}`);
     assert.deepStrictEqual(await page().locator('#localpanel .panel-tools button:visible').evaluateAll((list) => list.map((b) => b.getAttribute('aria-label'))),
-      ['Places', 'Up', 'Refresh', 'Hidden files', 'New folder', 'Upload']);
+      ['Places', 'Up', 'Refresh', 'New folder', 'More', 'Upload']);
     assert.strictEqual(await page().locator('[data-local=upload]').innerText(), 'Upload');
     const r = await rows();
     assert.ok(Math.abs(r.remote.left - r.local.right - 4) < 1, `gap between the panels: ${r.remote.left - r.local.right}`);
@@ -185,9 +187,13 @@ module.exports = async (ctx) => {
     await page().click('#local-places');
     assert.deepStrictEqual(await page().getByRole('menuitem').allInnerTexts(), ['Desktop', 'Documents', 'Downloads']);
     await page().keyboard.press('Escape');
-    await page().click('[data-local=hidden]');
+    const hiddenFiles = async () => {
+      await page().click('[data-local=more]');
+      await page().getByRole('menuitemcheckbox', { name: 'Hidden files' }).click();
+    };
+    await hiddenFiles();
     await localRow('.env').waitFor();
-    await page().click('[data-local=hidden]');
+    await hiddenFiles();
     await page().click('#local-columns [data-sort=size]');
     assert.strictEqual(await page().locator('#locallist .file .label').nth(0).innerText(), 'site');
     await page().click('#local-columns [data-sort=name]');
@@ -201,6 +207,7 @@ module.exports = async (ctx) => {
     await localRow('site').waitFor();
     for (const bad of ['relative/path', '/no/such/folder']) {
       await clearToasts();
+      await page().click('#local-path ~ .edit-path');
       await page().fill('#local-path', bad);
       await page().press('#local-path', 'Enter');
       await page().waitForSelector('.toast');
@@ -210,6 +217,7 @@ module.exports = async (ctx) => {
     /* A listing that arrives late must not replace a path that is being typed. */
     for (const [box, panel] of [['#local-path', 'Local'], ['#path', 'Files']]) {
       const before = await page().inputValue(box);
+      await page().click(`${box} ~ .edit-path`);
       await page().fill(box, '/half/typed');
       await page().evaluate((name) => (name === 'Local' ? Local : Files).refresh(), panel); // eslint-disable-line no-undef
       await new Promise((r) => setTimeout(r, 700));
@@ -221,6 +229,7 @@ module.exports = async (ctx) => {
     for (const box of ['#local-path', '#path']) {
       const before = await page().inputValue(box);
       for (const shown of ['', before]) {
+        await page().click(`${box} ~ .edit-path`);
         await page().evaluate(([sel, empty, path]) => {
           const n = document.querySelector(sel);
           n.value = empty;
@@ -689,6 +698,7 @@ module.exports = async (ctx) => {
     await page().locator('#locallist').evaluate((n) => { n.scrollTop = 600; });
     const scroll = await page().locator('#locallist').evaluate((n) => n.scrollTop);
     assert.ok(scroll > 200, `${scroll}`);
+    await page().click('#local-path ~ .edit-path');
     await page().fill('#local-path', 'half typed');
     const items = async () => Number((await page().locator('#localcount').innerText()).match(/\d+/)[0]);
     const count = await items();
