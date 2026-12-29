@@ -1,22 +1,607 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lumiera (fanferly)
 'use strict';
+/*
+ * The server list: a tree of groups and servers with favorites on top, selection of several
+ * servers, dragging into groups, and the menus. Groups are "folders" in the saved data.
+ */
 const Sidebar = (() => {
   let data = { folders: [], servers: [] };
-  let selected = null;
+  /* Chosen servers, or one chosen group; cursor and anchor are row keys. */
+  const chosen = new Set();
+  let chosenGroup = null;
+  let cursor = null;
+  let anchor = null;
   let collapsed = new Set();
   try { collapsed = new Set(JSON.parse(localStorage.getItem('collapsed') || '[]')); } catch { /* start expanded */ }
+  const COLORS = ['orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+  /* Deeper groups are drawn at this depth, so that names keep some room. */
+  const MAX_INDENT = 6;
+  const STEP = 17;
+  const SPRING_MS = 700;
 
   const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  const tree = () => $('#tree');
+  const folder = (id) => data.folders.find((f) => f.id === id);
+  const server = (id) => data.servers.find((s) => s.id === id);
+  const parentOf = (v) => (v && folder(v) ? v : null);
+  const childGroups = (parent) => data.folders.filter((f) => parentOf(f.parentId) === parent).sort(byName);
+  const query = () => $('#search').value.trim().toLowerCase();
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  /* The group and the groups around it, nearest first. */
+  function chain(id) {
+    const out = [];
+    for (let f = folder(id); f && !out.includes(f); f = folder(f.parentId)) out.push(f);
+    return out;
+  }
+  const insideAny = (id, groups) => chain(id).some((f) => groups.includes(f.id));
 
   async function reload() {
     data = await api.listServers();
+    for (const id of chosen) if (!server(id)) chosen.delete(id);
+    if (chosenGroup && !folder(chosenGroup)) chosenGroup = null;
     render();
     Tabs.renderEmpty();
+    Tabs.renderRail();
   }
 
   const address = (s) => (s.kind === 'wsl' ? `${s.username ? `${s.username}@` : ''}${s.distro} (WSL)` : `${s.username ? `${s.username}@` : ''}${s.host}:${s.port}`);
 
+  function toggle(id, open = collapsed.has(id)) {
+    if (open) collapsed.delete(id);
+    else collapsed.add(id);
+    localStorage.setItem('collapsed', JSON.stringify([...collapsed]));
+    render();
+  }
+
+  /* ---------- rows ---------- */
+  const rows = () => [...tree().querySelectorAll('.row')];
+  const rowOf = (key) => rows().find((n) => n.dataset.key === key);
+  const serverKey = (node) => node.classList.contains('server');
+
+  /* A coloured line at the left for each group the row is inside of. */
+  function guides(node, groups, margin) {
+    groups.slice(0, MAX_INDENT + 1).forEach((g, depth) => {
+      const line = el('span', { class: 'guide', 'aria-hidden': 'true', 'data-color': g.color || '', 'data-group': g.id });
+      line.style.left = `${15 + depth * STEP - margin}px`;
+      node.append(line);
+    });
+  }
+
+  function groupRow(f, depth, open, count) {
+    const margin = 4 + Math.min(depth, MAX_INDENT) * STEP;
+    const more = el('button', { type: 'button', class: 'tool quiet group-menu', tabindex: '-1', 'aria-label': `Menu of group ${f.name}`, title: 'Group menu (Shift+F10)', 'aria-haspopup': 'menu' }, icon('ellipsis'));
+    const node = el('div', {
+      class: 'row folder', role: 'treeitem', tabindex: '-1', 'data-key': f.id, 'data-id': f.id, 'data-color': f.color || '',
+      'aria-level': String(depth + 1), 'aria-expanded': String(open), title: f.color ? `${f.name} (${f.color} group)` : f.name,
+    },
+    el('span', { class: 'twisty', 'aria-hidden': 'true' }, icon('chevron-right')),
+    el('span', { class: 'kind-icon', 'aria-hidden': 'true' }, icon('folder')),
+    el('span', { class: 'label', text: f.name }),
+    el('span', { class: 'count', text: String(count), title: plural(count, 'server') }),
+    more);
+    node.style.marginLeft = `${margin}px`;
+    guides(node, chain(f.parentId).reverse(), margin);
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      select(node);
+      const box = more.getBoundingClientRect();
+      openMenu(node, box.left, box.bottom + 2, more);
+    });
+    return node;
+  }
+
+  function serverRow(s, depth, favorite = false) {
+    const groups = favorite ? [] : chain(s.folderId).reverse();
+    const margin = groups.length ? 32 + (Math.min(depth, MAX_INDENT + 1) - 1) * STEP : 6;
+    const path = chain(s.folderId).map((f) => f.name).reverse().join(' / ');
+    const node = el('div', {
+      class: `row server${favorite ? ' fav' : ''}`, role: 'treeitem', tabindex: '-1', 'data-key': favorite ? `fav:${s.id}` : s.id, 'data-id': s.id,
+      'aria-level': String(favorite ? 1 : depth + 1), title: `${address(s)}${path ? `\nGroup: ${path}` : ''}${s.note ? `\n${s.note}` : ''}`,
+    },
+    el('span', { class: 'kind-icon', 'aria-hidden': 'true' }, icon(s.kind === 'wsl' ? 'square-terminal' : 'server')),
+    el('span', { class: 'label', text: s.name }),
+    s.kind === 'wsl' ? el('span', { class: 'kind', text: 'WSL' }) : null,
+    el('span', { class: 'connected-dot', role: 'img', 'aria-label': 'connected', title: 'Connected', hidden: true }));
+    node.style.marginLeft = `${margin}px`;
+    guides(node, groups, margin);
+    return node;
+  }
+
+  const heading = (text, cls = '') => el('div', { class: `tree-heading ${cls}`, role: 'presentation', text });
+
+  function render() {
+    const box = tree();
+    const q = query();
+    const names = (s) => [s.name, s.host, s.distro, s.kind, s.username, s.note, ...chain(s.folderId).map((f) => f.name)];
+    const matches = (s) => !q || names(s).some((v) => (v || '').toLowerCase().includes(q));
+    const found = new Set(data.servers.filter(matches).map((s) => s.id));
+    const seen = new Set();
+    const nodes = [];
+    /* Returns the number of servers inside, those of closed and nested groups too. */
+    const walk = (parent, depth, visible) => {
+      let count = 0;
+      for (const f of childGroups(parent)) {
+        if (seen.has(f.id)) continue;
+        seen.add(f.id);
+        const open = q ? true : !collapsed.has(f.id);
+        const at = nodes.length;
+        const inner = walk(f.id, depth + 1, visible && open);
+        count += inner;
+        if (!visible || (q && !inner)) continue;
+        nodes.splice(at, 0, groupRow(f, depth, open, inner));
+        /* The line of this group ends a little above the next one. */
+        if (nodes.length > at + 1) nodes.at(-1).querySelector(`.guide[data-group="${f.id}"]`)?.classList.add('end');
+      }
+      for (const s of data.servers.filter((x) => parentOf(x.folderId) === parent && found.has(x.id)).sort(byName)) {
+        count++;
+        if (visible && parent !== null) nodes.push(serverRow(s, depth));
+      }
+      return count;
+    };
+    walk(null, 0, true);
+    const loose = data.servers.filter((s) => !parentOf(s.folderId) && found.has(s.id)).sort(byName);
+    const favorites = q ? [] : data.servers.filter((s) => s.favorite).sort(byName);
+    const out = [];
+    if (favorites.length) out.push(heading('Favorites'), ...favorites.map((s) => serverRow(s, 0, true)), el('hr', { class: 'tree-rule' }));
+    out.push(...nodes);
+    const apart = nodes.length > 0 || favorites.length > 0;
+    if (apart && (loose.length || data.folders.length)) {
+      const title = [el('hr', { class: 'tree-rule' }), heading(data.folders.length ? 'Without a group' : 'All servers', 'loose')];
+      /* With nothing below it, the heading is only there to drop onto. */
+      if (!loose.length) for (const n of title) n.classList.add('drop-only');
+      out.push(...title);
+    }
+    out.push(...loose.map((s) => serverRow(s, 0)));
+    if (!data.servers.length && !data.folders.length) out.push(el('p', { class: 'hint', text: 'No servers yet.' }));
+    else if (q && !found.size) out.push(el('p', { class: 'hint', text: 'No matching servers.' }));
+    if (App.settings.pinLocal && (!q || 'this pc'.includes(q))) out.unshift(pinned());
+
+    const hadFocus = box.contains(document.activeElement);
+    const top = box.scrollTop;
+    box.replaceChildren(...out);
+    box.scrollTop = top;
+    if (!rowOf(cursor)) cursor = null;
+    paint();
+    if (hadFocus) box.querySelector('.row[tabindex="0"]')?.focus({ preventScroll: true });
+    markConnected();
+
+    $('#search-count').textContent = q ? `${found.size} of ${data.servers.length}` : '';
+    $('#search-count').hidden = !q;
+    $('#search-clear').hidden = !$('#search').value;
+    $('#search-hint').hidden = !!$('#search').value;
+  }
+
+  /* "This PC": opens the local terminal used last. */
+  function pinned() {
+    const node = el('div', { class: 'row pinned', role: 'treeitem', tabindex: '-1', 'data-key': 'pc', 'aria-level': '1', title: 'Local terminal on this computer' },
+      el('span', { class: 'kind-icon', 'aria-hidden': 'true' }, icon('square-terminal')), el('span', { class: 'label', text: 'This PC' }));
+    node.style.marginLeft = '6px';
+    return node;
+  }
+
+  /* Which servers have a connected tab. */
+  function markConnected() {
+    const on = new Set(Tabs.all().filter((t) => t.status === 'connected').map((t) => t.serverId));
+    for (const node of tree().querySelectorAll('.row.server')) node.querySelector('.connected-dot').hidden = !on.has(node.dataset.id);
+  }
+
+  /* ---------- selection ---------- */
+  function paint() {
+    const list = rows();
+    for (const node of list) {
+      const selected = serverKey(node) ? chosen.has(node.dataset.id) : node.dataset.key === (chosenGroup || (cursor === 'pc' ? 'pc' : ''));
+      node.classList.toggle('selected', selected);
+      node.setAttribute('aria-selected', String(selected));
+    }
+    const at = list.find((n) => n.dataset.key === cursor) || list.find((n) => n.classList.contains('selected')) || list[0];
+    for (const node of list) node.tabIndex = node === at ? 0 : -1;
+  }
+
+  function select(node) {
+    chosen.clear();
+    chosenGroup = null;
+    if (serverKey(node)) chosen.add(node.dataset.id);
+    else if (node.dataset.id) chosenGroup = node.dataset.id;
+    cursor = anchor = node.dataset.key;
+    paint();
+  }
+  function toggleChosen(node) {
+    if (!serverKey(node)) return select(node);
+    chosenGroup = null;
+    if (!chosen.delete(node.dataset.id)) chosen.add(node.dataset.id);
+    cursor = anchor = node.dataset.key;
+    return paint();
+  }
+  /* The servers from the anchor to this row, as they stand in the list. */
+  function extendTo(node) {
+    const list = rows();
+    let from = list.findIndex((n) => n.dataset.key === anchor);
+    const to = list.indexOf(node);
+    if (from < 0) from = to;
+    chosen.clear();
+    chosenGroup = null;
+    for (const n of list.slice(Math.min(from, to), Math.max(from, to) + 1)) if (serverKey(n)) chosen.add(n.dataset.id);
+    cursor = node.dataset.key;
+    paint();
+  }
+
+  const chosenServers = () => data.servers.filter((s) => chosen.has(s.id));
+
+  /* ---------- actions ---------- */
+  const connect = (id) => Tabs.open(id);
+
+  async function connectAll(list) {
+    if (list.length > 5 && !(await confirmBox(`Connect to ${list.length} servers?`, [el('p', { text: 'A tab is opened for each of them.' })], 'Connect all'))) return;
+    for (const s of list) await Tabs.open(s.id);
+  }
+
+  async function duplicateServer(s) {
+    const copy = await api.duplicateServer(s.id);
+    await reload();
+    const secrets = [copy.hasPassword && 'password', copy.hasPassphrase && 'key passphrase'].filter(Boolean);
+    if (secrets.length) toast(`The saved ${secrets.join(' and ')} of "${s.name}" ${secrets.length > 1 ? 'were' : 'was'} copied to the new entry too.`, 'info');
+  }
+
+  const describe = (items) => [items.servers.length && plural(items.servers.length, 'server'), items.folders.length && plural(items.folders.length, 'group')]
+    .filter(Boolean).join(' and ');
+
+  /* parentId null takes the entries out of their groups. */
+  async function move(items, parentId) {
+    const done = await api.moveItems(items, parentId);
+    if (!done.servers && !done.folders) return;
+    if (parentId) collapsed.delete(parentId);
+    await reload();
+    const moved = describe({ servers: { length: done.servers }, folders: { length: done.folders } });
+    toast(`Moved ${moved} ${parentId ? `to ${folder(parentId)?.name}` : 'out of the groups'}.`, 'info', {
+      label: 'Undo',
+      run: () => guard(api.undoMove(done.token).then(reload)),
+    });
+  }
+
+  async function removeServers(list) {
+    if (!list.length) return;
+    if (list.length === 1) {
+      const [s] = list;
+      const text = s.kind === 'wsl' ? `"${s.name}" will be removed. The distribution itself is not changed.` : `"${s.name}" and its saved password will be removed.`;
+      if (await confirmBox('Delete server?', [el('p', { text })], 'Delete', true)) guard(api.removeServer(s.id).then(reload));
+      return;
+    }
+    const body = [el('p', { text: 'These servers and their saved passwords will be removed:' }),
+      el('ul', { class: 'names' }, list.slice(0, 10).map((s) => el('li', { text: s.name }))),
+      list.length > 10 ? el('p', { class: 'hint', text: `…and ${list.length - 10} more.` }) : null];
+    if (await confirmBox(`Delete ${list.length} servers?`, body, 'Delete', true)) guard(api.removeServers(list.map((s) => s.id)).then(reload));
+  }
+
+  async function newGroup(parentId = null) {
+    const name = await askText('New group', 'Group name', '', 'Create');
+    if (!name) return null;
+    const made = await api.saveFolder({ name, parentId }).catch((e) => { toast(e.message); return null; });
+    if (made) {
+      if (parentId) collapsed.delete(parentId);
+      await reload();
+    }
+    return made;
+  }
+  async function renameGroup(f) {
+    const name = await askText('Rename group', 'Group name', f.name, 'Rename');
+    if (name) guard(api.saveFolder({ id: f.id, name }).then(reload));
+  }
+  async function removeGroup(f) {
+    const text = `"${f.name}" will be removed. Servers and groups inside it move up one level; none are deleted.`;
+    if (await confirmBox('Delete group?', [el('p', { text })], 'Delete group', true)) guard(api.removeFolder(f.id).then(reload));
+  }
+
+  /* ---------- menus ---------- */
+  function groupIcon(f) {
+    return el('span', { class: 'kind-icon group-icon', 'data-color': f.color || '' }, icon('folder'));
+  }
+
+  /* Every group as a menu entry, indented as in the tree. */
+  function groupEntries(run, without = []) {
+    const out = [];
+    const walk = (parent, depth, seen) => {
+      for (const f of childGroups(parent)) {
+        if (seen.has(f.id) || without.includes(f.id)) continue;
+        seen.add(f.id);
+        out.push({ label: f.name, icon: groupIcon(f), indent: Math.min(depth, MAX_INDENT), run: () => run(f.id) });
+        walk(f.id, depth + 1, seen);
+      }
+    };
+    walk(null, 0, new Set());
+    return out;
+  }
+
+  function moveMenu(items) {
+    const to = (parentId) => guard(move(items, parentId));
+    const entries = groupEntries(to, items.folders);
+    return [...entries, ...(entries.length ? [null] : []),
+      { label: 'New group…', run: () => newGroup().then((made) => made && to(made.id)) },
+      { label: 'No group', run: () => to(null) }];
+  }
+
+  function swatches(f) {
+    const pick = (color) => { closeMenu(); guard(api.saveFolder({ id: f.id, color }).then(reload)); };
+    return el('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' }, [...COLORS, ''].map((color) => {
+      const name = color ? color[0].toUpperCase() + color.slice(1) : 'No color';
+      return el('button', { type: 'button', class: 'swatch', role: 'menuitemradio', 'aria-checked': String((f.color || '') === color), 'aria-label': name, title: name, onclick: () => pick(color) },
+        el('span', { 'data-color': color }));
+    }));
+  }
+
+  function menuFor(node) {
+    if (node.dataset.key === 'pc') {
+      return [{ label: 'Open terminal', run: () => Tabs.openLocal() }, { label: 'Unpin from the sidebar', run: () => guard(App.pinLocal(false)) }];
+    }
+    if (node.classList.contains('folder')) {
+      const f = folder(node.dataset.id);
+      return [
+        { label: 'Rename…', key: 'F2', run: () => renameGroup(f) },
+        { label: 'New group inside', run: () => newGroup(f.id) },
+        { label: 'Add server here…', run: () => edit(null, f.id) },
+        { label: 'Move to group', submenu: moveMenu({ servers: [], folders: [f.id] }) },
+        null,
+        { heading: 'Color' },
+        { node: swatches(f) },
+        null,
+        { label: 'Delete group', key: 'Del', danger: true, run: () => removeGroup(f) },
+      ];
+    }
+    const list = chosenServers();
+    const ids = { servers: list.map((s) => s.id), folders: [] };
+    if (list.length > 1) {
+      return [
+        { heading: `${list.length} servers selected` },
+        { label: 'Connect all', run: () => guard(connectAll(list)) },
+        { label: 'Move to group', submenu: moveMenu(ids) },
+        { label: 'Export selected…', run: () => guard(exportConnections(ids.servers)) },
+        null,
+        { label: 'Delete…', key: 'Del', danger: true, run: () => removeServers(list) },
+      ];
+    }
+    const s = server(node.dataset.id);
+    return [
+      { label: 'Connect', run: () => connect(s.id) },
+      { label: 'Edit…', key: 'F2', run: () => edit(s) },
+      { label: 'Duplicate', run: () => guard(duplicateServer(s)) },
+      { label: s.favorite ? 'Remove from favorites' : 'Add to favorites', run: () => guard(api.setFavorite(s.id, !s.favorite).then(reload)) },
+      { label: 'Move to group', submenu: moveMenu(ids) },
+      { label: 'Export selected…', run: () => guard(exportConnections(ids.servers)) },
+      null,
+      { label: 'Delete', key: 'Del', danger: true, run: () => removeServers([s]) },
+    ];
+  }
+
+  function openMenu(node, x, y, from) {
+    popupMenu(x, y, menuFor(node), { from });
+  }
+
+  /* ---------- mouse and keyboard ---------- */
+  let dragged = false;
+
+  function onClick(e) {
+    const node = e.target.closest('.row');
+    if (!node || dragged) return;
+    if (e.shiftKey && serverKey(node)) return extendTo(node);
+    if (e.ctrlKey || e.metaKey) return toggleChosen(node);
+    select(node);
+    node.focus({ preventScroll: true });
+    if (node.classList.contains('folder') && !query()) toggle(node.dataset.id);
+    return undefined;
+  }
+
+  function onDoubleClick(e) {
+    const node = e.target.closest('.row');
+    if (!node || e.ctrlKey || e.shiftKey || e.metaKey || e.target.closest('button')) return;
+    if (serverKey(node)) connect(node.dataset.id);
+    else if (node.dataset.key === 'pc') Tabs.openLocal();
+  }
+
+  function onContextMenu(e) {
+    const node = e.target.closest('.row');
+    if (!node) return;
+    e.preventDefault();
+    /* A right click inside the selection acts on all of it. */
+    if (!(serverKey(node) && chosen.has(node.dataset.id))) select(node);
+    else { cursor = node.dataset.key; paint(); }
+    openMenu(node, e.clientX, e.clientY);
+  }
+
+  function onKey(e) {
+    const node = e.target.closest('.row');
+    if (!node || e.altKey) return;
+    const list = rows();
+    const at = list.indexOf(node);
+    const group = node.classList.contains('folder');
+    const ctrl = e.ctrlKey || e.metaKey;
+    const go = (to) => {
+      if (!to) return;
+      if (e.shiftKey) extendTo(to);
+      else if (ctrl) { cursor = to.dataset.key; paint(); }
+      else select(to);
+      to.focus();
+    };
+    const key = e.shiftKey && e.key === 'F10' ? 'ContextMenu' : e.key;
+    const handlers = {
+      ArrowDown: () => go(list[at + 1]),
+      ArrowUp: () => go(list[at - 1]),
+      Home: () => go(list[0]),
+      End: () => go(list.at(-1)),
+      ArrowRight: () => {
+        if (!group) return;
+        if (node.getAttribute('aria-expanded') === 'false') toggle(node.dataset.id, true);
+        else if (Number(list[at + 1]?.getAttribute('aria-level')) > Number(node.getAttribute('aria-level'))) go(list[at + 1]);
+      },
+      ArrowLeft: () => {
+        if (group && node.getAttribute('aria-expanded') === 'true' && !query()) return toggle(node.dataset.id, false);
+        const level = Number(node.getAttribute('aria-level'));
+        return go(list.slice(0, at).reverse().find((n) => Number(n.getAttribute('aria-level')) < level && n.classList.contains('folder')));
+      },
+      Enter: () => {
+        if (node.dataset.key === 'pc') Tabs.openLocal();
+        else if (group) { if (!query()) toggle(node.dataset.id); }
+        else if (chosen.size > 1 && chosen.has(node.dataset.id)) guard(connectAll(chosenServers()));
+        else connect(node.dataset.id);
+      },
+      ' ': () => toggleChosen(node),
+      F2: () => {
+        if (group) renameGroup(folder(node.dataset.id));
+        else if (node.dataset.id) edit(server(node.dataset.id));
+      },
+      Delete: () => {
+        if (group) removeGroup(folder(node.dataset.id));
+        else if (node.dataset.id) removeServers(chosen.has(node.dataset.id) ? chosenServers() : [server(node.dataset.id)]);
+      },
+      ContextMenu: () => {
+        if (!(serverKey(node) && chosen.has(node.dataset.id))) select(node);
+        const box = node.getBoundingClientRect();
+        openMenu(node, box.left + 24, box.bottom);
+        $('#menu [role^=menuitem]')?.focus();
+      },
+      Escape: () => select(node),
+    };
+    if (!handlers[key]) return;
+    e.preventDefault();
+    handlers[key]();
+  }
+
+  /* ---------- dragging ---------- */
+  let drag = null;
+
+  function onPointerDown(e) {
+    const node = e.target.closest('.row');
+    dragged = false;
+    if (e.button !== 0 || !node || e.target.closest('button') || node.dataset.key === 'pc') return;
+    drag = { node, x: e.clientX, y: e.clientY, started: false };
+    for (const [type, fn] of DRAG_EVENTS) addEventListener(type, fn, true);
+  }
+
+  function startDrag() {
+    const id = drag.node.dataset.id;
+    if (drag.node.classList.contains('folder')) drag.items = { servers: [], folders: [id] };
+    else {
+      if (!chosen.has(id)) select(drag.node);
+      drag.items = { servers: [...chosen], folders: [] };
+    }
+    drag.started = true;
+    dragged = true;
+    drag.label = el('div', { id: 'drag-label', role: 'status' });
+    document.body.append(drag.label);
+    tree().classList.add('dragging-over');
+    document.body.classList.add('dragging-items');
+    drag.scroll = setInterval(() => {
+      const box = tree().getBoundingClientRect();
+      const by = drag.lastY < box.top + 24 ? -10 : drag.lastY > box.bottom - 24 ? 10 : 0;
+      if (by && drag.lastX < box.right) tree().scrollTop += by;
+    }, 40);
+  }
+
+  /* The group under the pointer: an id, null for "out of the groups", undefined for no target. */
+  function targetAt(x, y) {
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || !tree().contains(hit)) return undefined;
+    const node = hit.closest('.row');
+    if (!node) return null;
+    if (node.classList.contains('fav') || node.dataset.key === 'pc') return undefined;
+    return node.classList.contains('folder') ? node.dataset.id : parentOf(server(node.dataset.id)?.folderId);
+  }
+
+  /* Whether dropping there would do anything, and is allowed. */
+  function accepts(target) {
+    if (target === undefined) return false;
+    const { servers, folders } = drag.items;
+    if (target && insideAny(target, folders)) return false;
+    return servers.some((id) => parentOf(server(id)?.folderId) !== target) || folders.some((id) => parentOf(folder(id)?.parentId) !== target);
+  }
+
+  function showDrag() {
+    const target = targetAt(drag.lastX, drag.lastY);
+    const ok = accepts(target);
+    drag.target = ok ? target : undefined;
+    const what = describe(drag.items);
+    drag.label.textContent = ok ? (target ? `${what} to ${folder(target).name}` : `${what} out of the groups`)
+      : target && insideAny(target, drag.items.folders) ? 'A group cannot go into itself' : what;
+    drag.label.classList.toggle('over', ok);
+    drag.label.style.left = `${Math.min(drag.lastX + 12, innerWidth - drag.label.offsetWidth - 4)}px`;
+    drag.label.style.top = `${Math.min(drag.lastY + 10, innerHeight - drag.label.offsetHeight - 4)}px`;
+    for (const node of rows()) {
+      const id = node.dataset.id;
+      node.classList.toggle('dragging', serverKey(node) ? drag.items.servers.includes(id) : drag.items.folders.includes(id));
+      node.classList.toggle('drop', ok && !!target && node.classList.contains('folder') && id === target);
+    }
+    tree().classList.toggle('drop-root', ok && target === null);
+    /* A closed group opens when the pointer stays on it. */
+    const closed = target && collapsed.has(target) && !insideAny(target, drag.items.folders) &&
+      document.elementFromPoint(drag.lastX, drag.lastY)?.closest('.row')?.dataset.key === target ? target : null;
+    if (closed !== drag.spring) {
+      clearTimeout(drag.timer);
+      drag.spring = closed;
+      if (closed) drag.timer = setTimeout(() => { if (drag?.spring === closed) { toggle(closed, true); showDrag(); } }, SPRING_MS);
+    }
+  }
+
+  function endDrag(drop) {
+    if (!drag) return;
+    const { started, items, target } = drag;
+    clearInterval(drag.scroll);
+    clearTimeout(drag.timer);
+    drag.label?.remove();
+    drag = null;
+    for (const [type, fn] of DRAG_EVENTS) removeEventListener(type, fn, true);
+    tree().classList.remove('dragging-over', 'drop-root');
+    document.body.classList.remove('dragging-items');
+    for (const node of rows()) node.classList.remove('dragging', 'drop');
+    /* The click that follows the release is not a click on the row. */
+    if (started) setTimeout(() => { dragged = false; });
+    if (started && drop && target !== undefined) guard(move(items, target));
+  }
+
+  const DRAG_EVENTS = [
+    ['pointermove', (e) => {
+      if (!drag.started && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      if (!(e.buttons & 1)) return endDrag(false);
+      if (!drag.started) startDrag();
+      drag.lastX = e.clientX;
+      drag.lastY = e.clientY;
+      return showDrag();
+    }],
+    ['pointerup', () => endDrag(true)],
+    ['pointercancel', () => endDrag(false)],
+    ['blur', (e) => { if (e.target === window) endDrag(false); }],
+    ['keydown', (e) => {
+      if (e.key !== 'Escape' || !drag.started) return;
+      e.preventDefault();
+      e.stopPropagation();
+      endDrag(false);
+      dragged = true;
+      addEventListener('pointerup', () => setTimeout(() => { dragged = false; }), { once: true, capture: true });
+    }],
+  ];
+
+  function init() {
+    const box = tree();
+    box.addEventListener('click', onClick);
+    box.addEventListener('dblclick', onDoubleClick);
+    box.addEventListener('contextmenu', onContextMenu);
+    box.addEventListener('keydown', onKey);
+    box.addEventListener('pointerdown', onPointerDown);
+    const search = $('#search');
+    $('.search-box').prepend(icon('search'));
+    $('#search-clear').append(icon('x', 14));
+    const clear = () => { search.value = ''; render(); };
+    search.addEventListener('input', render);
+    search.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); if (search.value) clear(); else search.blur(); }
+      if (e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const first = box.querySelector('.row.server') || box.querySelector('.row');
+      if (first) { select(first); first.focus(); }
+    });
+    $('#search-clear').addEventListener('click', () => { clear(); search.focus(); });
+  }
+
+  /* ---------- import and export ---------- */
   const SIGN_IN = { password: 'Password', key: 'Key file', ask: 'Ask each time' };
   /* What a row of the import preview would bring along besides its address. */
   function importDetails(item) {
@@ -28,249 +613,6 @@ const Sidebar = (() => {
     if (item.legacyAlgorithms) out.push(detail('Legacy algorithms'));
     if (item.startDir) out.push(detail(`Start folder: ${item.startDir}`, item.startDir));
     return el('span', { class: 'details' }, out);
-  }
-
-  async function duplicateServer(server) {
-    const copy = await api.duplicateServer(server.id);
-    await reload();
-    const secrets = [copy.hasPassword && 'password', copy.hasPassphrase && 'key passphrase'].filter(Boolean);
-    if (secrets.length) toast(`The saved ${secrets.join(' and ')} of "${server.name}" ${secrets.length > 1 ? 'were' : 'was'} copied to the new entry too.`, 'info');
-  }
-
-  function toggle(id) {
-    if (!collapsed.delete(id)) collapsed.add(id);
-    localStorage.setItem('collapsed', JSON.stringify([...collapsed]));
-    render();
-  }
-
-  function row(kind, item, depth, extra) {
-    const node = el('div', {
-      class: `row ${kind}${selected === item.id ? ' selected' : ''}`,
-      role: 'treeitem',
-      tabindex: '0',
-      'data-id': item.id,
-      title: kind === 'server' ? `${address(item)}${item.note ? `\n${item.note}` : ''}` : item.name,
-    }, extra);
-    node.style.paddingLeft = `${8 + depth * 14}px`;
-    const select = () => {
-      selected = item.id;
-      for (const n of $('#tree').children) n.classList.toggle('selected', n === node);
-    };
-    const open = () => (kind === 'server' ? Tabs.open(item.id) : toggle(item.id));
-    node.addEventListener('click', () => { select(); if (kind === 'folder') toggle(item.id); });
-    if (kind === 'server') node.addEventListener('dblclick', open);
-    node.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); open(); }
-      if (kind === 'server' && e.key === 'F2') edit(item);
-      if (kind === 'server' && e.key === 'Delete') removeServer(item);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        (e.key === 'ArrowDown' ? node.nextElementSibling : node.previousElementSibling)?.focus();
-      }
-    });
-    node.addEventListener('focus', select);
-    node.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      select();
-      popupMenu(e.clientX, e.clientY, kind === 'server' ? [
-        { label: 'Connect', run: open },
-        { label: 'Edit…', key: 'F2', run: () => edit(item) },
-        { label: 'Duplicate', run: () => guard(duplicateServer(item)) },
-        null,
-        { label: 'Delete', danger: true, run: () => removeServer(item) },
-      ] : [
-        { label: 'Add server here…', run: () => edit(null, item.id) },
-        { label: 'New subfolder…', run: () => newFolder(item.id) },
-        { label: 'Rename…', run: () => renameFolder(item) },
-        null,
-        { label: 'Delete folder', danger: true, run: () => removeFolder(item) },
-      ]);
-    });
-    return node;
-  }
-
-  function render() {
-    const tree = $('#tree');
-    const query = $('#search').value.trim().toLowerCase();
-    const matches = (s) => !query || [s.name, s.host, s.distro, s.kind, s.username, s.note].some((v) => (v || '').toLowerCase().includes(query));
-    const ids = new Set(data.folders.map((f) => f.id));
-    const parentOf = (v) => (v && ids.has(v) ? v : null);
-    const nodes = [];
-    const walk = (parent, depth, seen) => {
-      let count = 0;
-      for (const f of data.folders.filter((x) => parentOf(x.parentId) === parent).sort(byName)) {
-        if (seen.has(f.id)) continue;
-        seen.add(f.id);
-        const open = query ? true : !collapsed.has(f.id);
-        const at = nodes.length;
-        const found = walk(f.id, depth + 1, seen);
-        if (query && !found) continue;
-        if (!open) nodes.length = at;
-        nodes.splice(at, 0, row('folder', f, depth, [el('span', { class: 'twisty', text: open ? '▾' : '▸' }), el('span', { class: 'kind-icon' }, icon('folder', 14)), el('span', { class: 'label', text: f.name })]));
-        nodes[at].setAttribute('aria-expanded', String(open));
-        count += found;
-      }
-      for (const s of data.servers.filter((x) => parentOf(x.folderId) === parent && matches(x)).sort(byName)) {
-        nodes.push(row('server', s, depth, [el('span', { class: 'kind-icon' }, icon(s.kind === 'wsl' ? 'square-terminal' : 'server', 14)), el('span', { class: 'label', text: s.name }),
-          s.kind === 'wsl' ? el('span', { class: 'kind', text: 'WSL' }) : null]));
-        count++;
-      }
-      return count;
-    };
-    walk(null, 0, new Set());
-    if (!nodes.length) nodes.push(el('p', { class: 'hint', text: query ? 'No matching servers.' : 'No servers yet.' }));
-    if (App.settings.pinLocal && (!query || 'this pc'.includes(query))) nodes.unshift(pinned());
-    tree.replaceChildren(...nodes);
-  }
-
-  /* "This PC": opens the local terminal used last. */
-  function pinned() {
-    const node = el('div', { class: 'row pinned', role: 'treeitem', tabindex: '0', title: 'Local terminal on this computer' },
-      el('span', { class: 'kind-icon' }, icon('square-terminal', 14)), el('span', { class: 'label', text: 'This PC' }));
-    const open = () => Tabs.openLocal();
-    node.style.paddingLeft = '8px';
-    node.addEventListener('dblclick', open);
-    node.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); open(); }
-      if (e.key === 'ArrowDown') { e.preventDefault(); node.nextElementSibling?.focus(); }
-    });
-    node.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      popupMenu(e.clientX, e.clientY, [{ label: 'Open terminal', run: open }, { label: 'Unpin from the sidebar', run: () => guard(App.pinLocal(false)) }]);
-    });
-    return node;
-  }
-
-  function folderOptions(current) {
-    const out = [el('option', { value: '', text: '(no folder)' })];
-    const walk = (parent, depth, seen) => {
-      for (const f of data.folders.filter((x) => (x.parentId || null) === parent).sort(byName)) {
-        if (seen.has(f.id)) continue;
-        seen.add(f.id);
-        out.push(el('option', { value: f.id, text: `${'\u00a0\u00a0'.repeat(depth)}${f.name}`, selected: f.id === current }));
-        walk(f.id, depth + 1, seen);
-      }
-    };
-    walk(null, 0, new Set());
-    return out;
-  }
-
-  /* A WSL connection has no address or sign-in to set. */
-  async function editWsl(s) {
-    const field = (label, control) => el('label', { class: 'full' }, el('span', { text: label }), control);
-    const input = (value, props = {}) => el('input', { type: 'text', value: String(value ?? ''), spellcheck: 'false', ...props });
-    const name = input(s.name, { placeholder: 'Same as the distribution' });
-    const distro = input(s.distro);
-    const username = input(s.username, { placeholder: 'Default user of the distribution' });
-    const folder = el('select', {}, folderOptions(s.folderId));
-    const startDir = input(s.startDir, { placeholder: 'Home folder' });
-    const note = el('textarea', { rows: 2 });
-    note.value = s.note || '';
-    const ok = await modal({
-      title: 'Edit WSL connection',
-      body: [el('div', { class: 'grid' }, field('Name', name), field('Distribution', distro), field('User name', username),
-        field('Folder', folder), field('Start folder for files', startDir), field('Note', note))],
-      wide: true,
-      cancelValue: false,
-      focus: name,
-      buttons: [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }],
-      submit: async () => {
-        await api.saveServer({ id: s.id, kind: 'wsl', name: name.value, distro: distro.value, username: username.value,
-          folderId: folder.value || null, startDir: startDir.value, note: note.value });
-      },
-    }).promise;
-    if (ok) { selected = s.id; await reload(); }
-  }
-
-  async function edit(server, folderId) {
-    if (server?.kind === 'wsl') return editWsl(server);
-    const s = server || { name: '', host: '', port: 22, username: '', auth: 'password', keyPath: '', startDir: '', folderId: folderId || null, note: '' };
-    await App.secretsReady;
-    const canStore = App.info.secretsAvailable;
-    const field = (label, control, cls = '') => el('label', { class: cls }, el('span', { text: label }), control);
-    const input = (value, props = {}) => el('input', { type: 'text', value: String(value ?? ''), spellcheck: 'false', ...props });
-    const name = input(s.name, { placeholder: 'Same as host' });
-    const host = input(s.host);
-    const port = input(s.port, { inputmode: 'numeric' });
-    const username = input(s.username, { placeholder: 'Ask when connecting' });
-    const folder = el('select', {}, folderOptions(s.folderId));
-    const auth = el('select', {}, [['password', 'Password'], ['key', 'Private key'], ['ask', 'Always ask for password']]
-      .map(([value, text]) => el('option', { value, text, selected: value === s.auth })));
-    const keyPath = input(s.keyPath);
-    const browse = el('button', { type: 'button', text: 'Browse…', onclick: () => guard(api.chooseKeyFile().then((p) => { if (p) keyPath.value = p; })) });
-    const secretInput = (has) => input('', { type: 'password', autocomplete: 'off', placeholder: has ? 'Saved. Leave empty to keep it' : 'Optional' });
-    const password = secretInput(s.hasPassword);
-    const passphrase = secretInput(s.hasPassphrase);
-    const forgetPassword = el('input', { type: 'checkbox' });
-    const forgetPassphrase = el('input', { type: 'checkbox' });
-    const check = (box, text) => el('label', { class: 'check full' }, box, el('span', { text }));
-    const startDir = input(s.startDir, { placeholder: 'Home folder' });
-    const legacy = el('input', { type: 'checkbox', checked: !!s.legacyAlgorithms });
-    const note = el('textarea', { rows: 2 });
-    note.value = s.note || '';
-
-    const passwordRows = canStore
-      ? [field('Password', secretField(password), 'full'), s.hasPassword ? check(forgetPassword, 'Forget the saved password') : null]
-      : [el('p', { class: 'hint full', text: 'Secure storage is not available on this computer, so passwords are not saved. You will be asked when connecting.' })];
-    const keyRows = [
-      field('Key file', el('div', { class: 'inline' }, keyPath, browse), 'full'),
-      canStore ? field('Key passphrase', secretField(passphrase), 'full') : null,
-      s.hasPassphrase ? check(forgetPassphrase, 'Forget the saved passphrase') : null,
-    ];
-    const passwordBox = el('div', { class: 'grid full' }, passwordRows);
-    const keyBox = el('div', { class: 'grid full' }, keyRows);
-    const sync = () => { passwordBox.hidden = auth.value !== 'password'; keyBox.hidden = auth.value !== 'key'; };
-    auth.addEventListener('change', sync);
-    sync();
-
-    const body = el('div', { class: 'grid' },
-      field('Name', name, 'full'),
-      field('Host', host, 'span3'), field('Port', port),
-      field('User name', username, 'half'), field('Folder', folder, 'half'),
-      field('Authentication', auth, 'full'), passwordBox, keyBox,
-      field('Start folder for files', startDir, 'full'),
-      check(legacy, 'Legacy algorithms (only for old servers)'),
-      field('Note', note, 'full'));
-
-    let id = null;
-    const ok = await modal({
-      title: server ? 'Edit server' : 'Add server',
-      body: [body],
-      wide: true,
-      cancelValue: false,
-      focus: host.value ? name : host,
-      buttons: [{ label: 'Cancel', value: false }, { label: 'Save', value: true, primary: true }],
-      submit: async () => {
-        id = await api.saveServer({
-          id: server?.id, name: name.value, host: host.value, port: port.value.trim(), username: username.value,
-          folderId: folder.value || null, auth: auth.value, keyPath: keyPath.value, startDir: startDir.value,
-          legacyAlgorithms: legacy.checked, note: note.value,
-        }, {
-          password: password.value, passphrase: passphrase.value,
-          forgetPassword: forgetPassword.checked, forgetPassphrase: forgetPassphrase.checked,
-        });
-      },
-    }).promise;
-    if (ok) { selected = id; await reload(); }
-    return undefined;
-  }
-
-  async function removeServer(server) {
-    if (await confirmBox('Delete server?', [el('p', { text: server.kind === 'wsl' ? `"${server.name}" will be removed. The distribution itself is not changed.` : `"${server.name}" and its saved password will be removed.` })], 'Delete', true)) {
-      guard(api.removeServer(server.id).then(reload));
-    }
-  }
-  async function newFolder(parentId = null) {
-    const name = await askText('New folder', 'Folder name', '', 'Create');
-    if (name) guard(api.saveFolder({ name, parentId }).then(reload));
-  }
-  async function renameFolder(folder) {
-    const name = await askText('Rename folder', 'Folder name', folder.name, 'Rename');
-    if (name) guard(api.saveFolder({ id: folder.id, name }).then(reload));
-  }
-  async function removeFolder(folder) {
-    const text = `"${folder.name}" will be removed. Servers and subfolders inside it move up one level; none are deleted.`;
-    if (await confirmBox('Delete folder?', [el('p', { text })], 'Delete folder', true)) guard(api.removeFolder(folder.id).then(reload));
   }
 
   async function importFrom(source) {
@@ -327,7 +669,8 @@ const Sidebar = (() => {
     return reload();
   }
 
-  async function exportConnections() {
+  /* only: the ids of the servers to export; without it everything is. */
+  async function exportConnections(only = null) {
     await App.secretsReady;
     const available = App.info.secretsAvailable;
     const include = el('input', { type: 'checkbox', disabled: !available });
@@ -339,12 +682,13 @@ const Sidebar = (() => {
       labelled('File password (at least 10 characters)', first), labelled('Repeat the file password', again),
       el('p', { class: 'hint', text: 'The file password cannot be recovered. Without it the passwords in the file cannot be read.' }));
     include.addEventListener('change', () => { fields.hidden = !include.checked; if (include.checked) first.focus(); });
+    const what = only ? `the ${only.length === 1 ? 'selected server and its groups' : `${only.length} selected servers and their groups`}` : 'your groups and servers';
     let result = null;
     await modal({
-      title: 'Export connections',
+      title: only ? 'Export selected' : 'Export connections',
       cancelValue: false,
       focus: null,
-      body: [el('p', { text: 'Saves your folders and servers to a file. Private key files and trusted host keys are not included.' }),
+      body: [el('p', { text: `Saves ${what} to a file. Private key files and trusted host keys are not included.` }),
         el('label', { class: 'check' }, include, el('span', { text: 'Include saved passwords' })),
         available ? null : el('p', { class: 'hint', text: 'Secure storage is not available on this computer, so there are no saved passwords to include.' }),
         fields],
@@ -352,7 +696,7 @@ const Sidebar = (() => {
       submit: async () => {
         if (include.checked && first.value.length < 10) return 'The file password must have at least 10 characters.';
         if (include.checked && first.value !== again.value) return 'The two file passwords are not the same.';
-        result = await api.exportConnections(include.checked, include.checked ? first.value : '');
+        result = await api.exportConnections(include.checked, include.checked ? first.value : '', only);
         return null;
       },
     }).promise;
@@ -361,8 +705,8 @@ const Sidebar = (() => {
     toast(`Exported ${n} server${n === 1 ? '' : 's'}${result.passwords ? ` and ${result.passwords} saved password${result.passwords === 1 ? '' : 's'}` : ''}.`, 'info');
   }
 
-  function importMenu(anchor) {
-    const box = anchor.getBoundingClientRect();
+  function importMenu(from) {
+    const box = from.getBoundingClientRect();
     popupMenu(box.left, box.bottom + 4, [
       App.info.platform === 'win32' ? { label: 'From PuTTY', run: () => importFrom('putty') } : false,
       { label: 'From MTPuTTY file…', run: () => importFrom('mtputty') },
@@ -370,8 +714,44 @@ const Sidebar = (() => {
       App.info.wsl ? { label: 'WSL distributions', run: () => importFrom('wsl') } : false,
       null,
       { label: 'Export connections…', run: () => guard(exportConnections()) },
-    ].filter((item) => item !== false));
+    ].filter((item) => item !== false), { from });
   }
 
-  return { reload, render, edit, newFolder, importMenu, count: () => data.servers.length, name: (id) => data.servers.find((s) => s.id === id)?.name };
+  /* The groups as options of a select, indented as in the tree. */
+  function groupOptions(current) {
+    const out = [el('option', { value: '', text: 'No group' })];
+    const walk = (parent, depth, seen) => {
+      for (const f of childGroups(parent)) {
+        if (seen.has(f.id)) continue;
+        seen.add(f.id);
+        out.push(el('option', { value: f.id, text: `${'\u00a0\u00a0'.repeat(depth)}${f.name}`, selected: f.id === current }));
+        walk(f.id, depth + 1, seen);
+      }
+    };
+    walk(null, 0, new Set());
+    return out;
+  }
+
+  const edit = async (s, folderId) => {
+    const saved = await ServerForm.edit(s, folderId, groupOptions);
+    if (!saved) return;
+    chosen.clear();
+    chosen.add(saved);
+    chosenGroup = null;
+    cursor = anchor = saved;
+    await reload();
+  };
+
+  /* What the rail says about a server: its group and that group's colour. */
+  const groupOf = (id) => {
+    const f = folder(server(id)?.folderId);
+    return f ? { name: f.name, color: f.color || '' } : null;
+  };
+
+  return {
+    init, reload, render, edit, newGroup, importMenu, markConnected, groupOf,
+    count: () => data.servers.length,
+    name: (id) => server(id)?.name,
+    address: (id) => { const s = server(id); return s ? address(s) : ''; },
+  };
 })();

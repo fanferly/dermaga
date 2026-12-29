@@ -14,6 +14,43 @@ const Tabs = (() => {
   };
 
   const current = () => tabs.get(active) || null;
+  const graphemes = (text) => Array.from(new Intl.Segmenter().segment(text), (g) => g.segment);
+  const letters = (text) => graphemes(text).filter((g) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(g));
+
+  /*
+   * Two characters that tell the names apart: the first two, or for names that share them,
+   * the two from where they differ (app41 and app61 give 41 and 61). Names that still give
+   * the same are numbered. Returns [{text, number}].
+   */
+  function railMarks(names) {
+    const short = (name) => letters(name).slice(0, 2).join('').toUpperCase() || graphemes(name)[0] || '?';
+    const marks = names.map(short);
+    const groups = new Map();
+    marks.forEach((mark, i) => groups.set(mark, [...(groups.get(mark) || []), i]));
+    for (const same of groups.values()) {
+      const distinct = [...new Set(same.map((i) => names[i].toLowerCase()))];
+      if (distinct.length < 2) continue;
+      const parts = distinct.map(graphemes);
+      let common = 0;
+      while (parts.every((p) => common < p.length && p[common] === parts[0][common])) common++;
+      for (const i of same) {
+        const all = graphemes(names[i]);
+        let from = common;
+        /* A number is not cut in half: web-01 and web-02 give 01 and 02. */
+        while (from > 0 && /\d/.test(all[from - 1]) && /\d/.test(all[from] ?? '0')) from--;
+        let rest = letters(all.slice(from).join(''));
+        if (rest.length < 2) rest = letters(all.join('')).slice(-2);
+        marks[i] = rest.slice(0, 2).join('').toUpperCase() || marks[i];
+      }
+    }
+    const seen = new Map();
+    const count = new Map();
+    for (const mark of marks) count.set(mark, (count.get(mark) || 0) + 1);
+    return marks.map((text) => {
+      seen.set(text, (seen.get(text) || 0) + 1);
+      return { text, number: count.get(text) > 1 ? seen.get(text) : 0 };
+    });
+  }
   /* The server hears about a new size at once, then at most this often while a bar is dragged. */
   const RESIZE_EVERY = 120;
   function throttled(wait, send) {
@@ -134,17 +171,28 @@ const Tabs = (() => {
     }));
     $('#tabs .tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     renderRail();
+    Sidebar.markConnected();
   }
 
   /* What the collapsed sidebar still says: which servers are connected. */
   function renderRail() {
-    $('#rail-servers').replaceChildren(...order.map((id) => tabs.get(id)).filter((t) => t.status === 'connected').map((t) => el('button', {
-      class: `tool${t.id === active ? ' active' : ''}`,
-      title: `${t.title} (${statusOf(t)[1]})`,
-      'aria-label': `${t.title} (${statusOf(t)[1]})`,
-      text: [...t.title][0].toUpperCase(),
-      onclick: () => activate(t.id),
-    })));
+    const connected = order.map((id) => tabs.get(id)).filter((t) => t.status === 'connected');
+    const marks = railMarks(connected.map((t) => t.title));
+    $('#rail-servers').replaceChildren(...connected.map((t, i) => {
+      const group = t.serverId ? Sidebar.groupOf(t.serverId) : null;
+      const what = `${t.title}${group ? ` (${group.name})` : ''}, ${statusOf(t)[1].toLowerCase()}`;
+      const address = t.serverId ? Sidebar.address(t.serverId) : 'Terminal on this computer';
+      return el('button', {
+        class: `rail-mark${t.id === active ? ' active' : ''}`,
+        type: 'button',
+        'data-color': group?.color || '',
+        'data-grouped': group ? 'yes' : undefined,
+        title: `${what}\n${address}`,
+        'aria-label': what,
+        onclick: () => activate(t.id),
+      }, el('span', { class: 'mark', text: marks[i].text }), marks[i].number ? el('sup', { text: String(marks[i].number) }) : null,
+      el('span', { class: 'connected-dot', 'aria-hidden': 'true' }));
+    }));
   }
 
   function renderEmpty() {
@@ -293,5 +341,5 @@ const Tabs = (() => {
     for (const t of tabs.values()) { t.term.options.fontSize = size; refit(t); }
   }
 
-  return { open, openLocal, activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
+  return { open, openLocal, renderRail, activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
 })();

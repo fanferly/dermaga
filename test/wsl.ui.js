@@ -145,7 +145,7 @@ module.exports = async (ctx) => {
       await dialogButton('Save').click();
       await page().getByText('Distribution name is not valid').waitFor();
       await dialog.getByLabel('Distribution').fill('Ubuntu');
-      await dialog.getByLabel('Start folder for files').fill(`${fake.home}/project`);
+      await dialog.getByLabel('Start folder').fill(`${fake.home}/project`);
       await shot('w5-edit');
       await dialogButton('Save').click();
       await row('Ubuntu').dblclick();

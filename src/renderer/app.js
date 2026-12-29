@@ -17,7 +17,7 @@ App.save = async (patch) => {
   const PANELS_MIN_STACKED = 250;
   const TERM_MIN = 90;
   /* Widths of the side bars: smallest, largest and the width when nothing was chosen. */
-  const SIDEBAR = { min: 160, max: 480, default: 240, rail: 40 };
+  const SIDEBAR = { min: 160, max: 480, default: 260, rail: 52 };
   const PANEL = { min: 280, max: 900, default: 380 };
   const SPLIT = { min: 0.25, max: 0.75, default: 0.5 };
   const TERM_DEFAULT = 260;
@@ -226,7 +226,7 @@ App.save = async (patch) => {
       ...(found.shells.length ? [null] : []),
       { label: 'Add server…', run: () => Sidebar.edit(null) },
       { label: pinned ? 'Unpin This PC from the sidebar' : 'Pin This PC to the sidebar', run: () => guard(App.pinLocal(!pinned)) },
-    ]);
+    ], { from: anchor });
     $('#menu button')?.focus();
   }
 
@@ -448,8 +448,24 @@ App.save = async (patch) => {
     box.close(false);
   }
 
+  /* Ctrl+K searches the servers. In the terminal it stays the shell's own key. */
+  async function findServer() {
+    if (App.settings.sidebarCollapsed) await toggleSidebar();
+    $('#search').focus();
+    $('#search').select();
+  }
+
+  /* Until there is a Settings page, its button shows About. */
+  const openSettings = () => about();
+
   function shortcuts(e) {
     if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog')) return;
+    if (e.code === 'KeyK' && !e.shiftKey && !document.activeElement?.closest('.term-pane')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) findServer();
+      return;
+    }
     const run = e.code === 'Tab' ? () => Tabs.cycle(e.shiftKey ? -1 : 1) : e.shiftKey && {
       KeyT: () => Tabs.openLocal(),
       KeyW: () => { const t = Tabs.current(); if (t) Tabs.close(t.id); },
@@ -625,12 +641,12 @@ App.save = async (patch) => {
         if (type === 'dragover') e.dataTransfer.dropEffect = 'none';
       });
     }
-    $('#search').addEventListener('input', Sidebar.render);
+    Sidebar.init();
     $('#btn-add').addEventListener('click', () => Sidebar.edit(null));
     $('#btn-new').addEventListener('click', (e) => newMenu(e.currentTarget));
-    $('#btn-folder').addEventListener('click', () => Sidebar.newFolder());
+    $('#btn-folder').addEventListener('click', () => Sidebar.newGroup());
     $('#btn-import').addEventListener('click', (e) => Sidebar.importMenu(e.currentTarget));
-    $('#btn-about').addEventListener('click', about);
+    $('#btn-settings').addEventListener('click', openSettings);
     $('#btn-panel').addEventListener('click', togglePanel);
     $('#btn-collapse').addEventListener('click', toggleSidebar);
     $('#btn-expand').addEventListener('click', toggleSidebar);

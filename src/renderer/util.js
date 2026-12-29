@@ -21,6 +21,40 @@ function el(tag, props = {}, ...children) {
 }
 
 /*
+ * Fades out a picture of a dialog or menu that has just been closed. The real one is gone
+ * at once, so nothing waits for this: the picture takes no clicks and no focus, and lives
+ * in a closed shadow root where nothing finds its words.
+ */
+const ghost = (() => {
+  let sheet = null;
+  return (node) => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = node.getBoundingClientRect();
+    if (!box.width) return;
+    if (!sheet) {
+      sheet = new CSSStyleSheet();
+      const own = [...document.styleSheets].find((s) => s.href?.endsWith('/styles.css'));
+      sheet.replaceSync([...own.cssRules].map((r) => r.cssText).join('\n'));
+    }
+    const copy = node.cloneNode(true);
+    const from = node.querySelectorAll('input, select, textarea');
+    copy.querySelectorAll('input, select, textarea').forEach((field, i) => {
+      if (field.tagName === 'SELECT') field.selectedIndex = from[i].selectedIndex;
+      else field.value = from[i].value;
+    });
+    Object.assign(copy.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, right: 'auto', bottom: 'auto', width: `${box.width}px`, height: `${box.height}px`, margin: '0', animation: 'none' });
+    const host = el('div', { class: 'ghost', 'aria-hidden': 'true' });
+    host.inert = true;
+    const shadow = host.attachShadow({ mode: 'closed' });
+    shadow.adoptedStyleSheets = [sheet];
+    shadow.append(copy);
+    document.body.append(host);
+    const gone = () => host.remove();
+    host.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(4px)' }], { duration: 90, fill: 'forwards' }).finished.then(gone, gone);
+  };
+})();
+
+/*
  * Messages in the corner, above the bars at the bottom. At most three are on screen and the
  * rest wait behind "N more"; errors come first and stay until closed. The same message again
  * only counts up. Information goes away by itself, but not while it is pointed at.
@@ -84,19 +118,21 @@ const toast = (() => {
   const watch = new ResizeObserver(place);
   for (const bar of bars) watch.observe(bar);
 
-  return (message, kind = 'error') => {
-    let t = toasts.find((x) => x.node.isConnected && x.kind === kind && x.message === message);
+  /* action: {label, run}, a button such as Undo; such a message is never merged with another. */
+  return (message, kind = 'error', action = null) => {
+    let t = !action && toasts.find((x) => x.node.isConnected && x.kind === kind && !x.action && x.message === message);
     const symbol = kind === 'error' ? '⚠ ' : 'ⓘ ';
     if (t) {
       t.count++;
       clearTimeout(t.timer);
       toasts = toasts.filter((x) => x !== t);
     } else {
-      t = { message, kind, count: 1, text: el('span') };
+      t = { message, kind, action, count: 1, text: el('span') };
       t.node = el('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, t.text,
-        el('button', { class: 'icon', title: 'Dismiss', 'aria-label': 'Dismiss', text: '✕', onclick: () => remove(t) }));
+        action ? el('button', { type: 'button', class: 'toast-action', text: action.label, onclick: () => { remove(t); action.run(); } }) : null,
+        el('button', { class: 'icon dismiss', title: 'Dismiss', 'aria-label': 'Dismiss', text: '✕', onclick: () => remove(t) }));
     }
-    Object.assign(t, { timer: null, left: INFO_MS });
+    Object.assign(t, { timer: null, left: action ? INFO_MS * 2 : INFO_MS });
     t.text.textContent = `${symbol}${message}${t.count > 1 ? ` ×${t.count}` : ''}`;
     box.append(t.node);
     toasts.push(t);
@@ -140,7 +176,7 @@ function secretField(input) {
  * Modal dialog. Resolves with the button value, or cancelValue on Esc.
  * submit(value) may return an error message to keep the dialog open.
  */
-function modal({ title, body = [], buttons, cancelValue = null, submit, wide, tone, focus }) {
+function modal({ title, body = [], buttons, cancelValue = null, submit, wide, tone, focus, cls = '', extra = null }) {
   let finish;
   const promise = new Promise((resolve) => { finish = resolve; });
   const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
@@ -149,16 +185,30 @@ function modal({ title, body = [], buttons, cancelValue = null, submit, wide, to
   const close = (value) => {
     if (done) return;
     done = true;
+    ghost(dialog);
     dialog.close();
     dialog.remove();
     finish(value);
     if (previous && previous.isConnected) previous.focus();
   };
   let busy = false;
+  /* While it is submitting, the main button says so and nothing can be pressed twice. */
+  const working = (on, pressed) => {
+    const focused = document.activeElement;
+    busy = on;
+    for (const [i, b] of buttons.entries()) {
+      if (b.value === cancelValue) continue;
+      nodes[i].disabled = on;
+      if (b.primary || b === pressed) nodes[i].toggleAttribute('aria-busy', on);
+    }
+    /* A disabled button loses the focus; it is given back. */
+    if (on && focused && focused.disabled) working.focus = focused;
+    else if (!on && working.focus?.isConnected && !dialog.contains(document.activeElement)) working.focus.focus();
+  };
   const press = async (button) => {
     if (busy) return;
     if (submit && button.value !== cancelValue) {
-      busy = true;
+      working(true, button);
       try {
         const problem = await submit(button.value);
         if (problem) { error.textContent = `⚠ ${problem}`; error.hidden = false; return; }
@@ -167,7 +217,7 @@ function modal({ title, body = [], buttons, cancelValue = null, submit, wide, to
         error.hidden = false;
         return;
       } finally {
-        busy = false;
+        working(false, button);
       }
     }
     close(button.value);
@@ -178,14 +228,17 @@ function modal({ title, body = [], buttons, cancelValue = null, submit, wide, to
     text: b.label,
     onclick: b.primary ? undefined : () => press(b),
   }));
+  if (extra) extra.classList.add('extra');
+  /* A dialog that submits keeps a line for what goes wrong, so nothing moves when it does. */
   const form = el('form', { novalidate: true },
-    el('h2', { text: title }), el('div', { class: 'modal-body' }, body), error, el('div', { class: 'modal-buttons' }, nodes));
+    el('h2', { text: title }), el('div', { class: 'modal-body' }, body), submit ? el('div', { class: 'error-slot' }, error) : error,
+    el('div', { class: 'modal-buttons' }, extra, nodes));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const primary = buttons.find((b) => b.primary);
     if (primary) press(primary);
   });
-  const dialog = el('dialog', { class: `${wide ? 'wide' : ''} ${tone || ''}` }, form);
+  const dialog = el('dialog', { class: `${wide ? 'wide' : ''} ${tone || ''} ${cls}` }, form);
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(cancelValue); });
   document.body.append(dialog);
   dialog.showModal();
@@ -214,22 +267,130 @@ async function askText(title, label, value = '', okLabel = 'OK') {
   return ok ? input.value : null;
 }
 
-/* Context menu. items: {label, key, run, danger, disabled} or null for a separator. */
-function popupMenu(x, y, items) {
-  closeMenu();
-  const menu = el('div', { id: 'menu', role: 'menu' }, items.map((item) => (item
-    ? el('button', { role: 'menuitem', class: item.danger ? 'danger' : '', disabled: !!item.disabled, onclick: () => { closeMenu(); item.run(); } },
-      el('span', { text: item.label }), el('kbd', { text: item.key || '' }))
-    : el('hr'))));
-  document.body.append(menu);
-  const box = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(4, Math.min(x, innerWidth - box.width - 4))}px`;
-  menu.style.top = `${Math.max(4, Math.min(y, innerHeight - box.height - 4))}px`;
-}
-function closeMenu() { $('#menu')?.remove(); }
-window.addEventListener('mousedown', (e) => { if (!e.target.closest('#menu')) closeMenu(); }, true);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#menu')) { e.stopPropagation(); closeMenu(); } }, true);
-window.addEventListener('blur', closeMenu);
+/*
+ * A menu at a point. items: {label, key, run, danger, disabled, icon, indent, submenu} or
+ * {heading}, {node}, or null for a separator. from: the button that opened it; such a menu
+ * fades in and out, one opened by a right click or a key does not move at all.
+ */
+const menus = (() => {
+  let open = null;
+
+  const entries = (box) => [...box.querySelectorAll('[role^=menuitem]')].filter((n) => !n.disabled);
+
+  function closeSub() {
+    if (!open?.sub) return;
+    open.sub.box.remove();
+    open.sub.owner.setAttribute('aria-expanded', 'false');
+    open.sub = null;
+  }
+
+  function close() {
+    if (!open) return;
+    const { box, from, previous } = open;
+    const inside = box.contains(document.activeElement) || !!open.sub?.box.contains(document.activeElement);
+    closeSub();
+    open = null;
+    if (from) ghost(box);
+    box.remove();
+    if (inside && previous?.isConnected) previous.focus();
+  }
+
+  const place = (box, x, y) => {
+    const size = box.getBoundingClientRect();
+    box.style.left = `${Math.max(4, Math.min(x, innerWidth - size.width - 4))}px`;
+    box.style.top = `${Math.max(4, Math.min(y, innerHeight - size.height - 4))}px`;
+  };
+
+  function build(items, box) {
+    for (const item of items) {
+      if (!item) box.append(el('hr'));
+      else if (item.heading) box.append(el('div', { class: 'menu-heading', role: 'presentation', text: item.heading }));
+      else if (item.node) box.append(item.node);
+      else {
+        const button = el('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: item.danger ? 'danger' : '', disabled: !!item.disabled },
+          item.icon || null, el('span', { class: 'menu-label', text: item.label }),
+          item.submenu ? el('span', { class: 'more', 'aria-hidden': 'true' }, icon('chevron-right', 14)) : el('kbd', { text: item.key || '' }));
+        if (item.indent) button.style.paddingLeft = `${10 + item.indent * 14}px`;
+        if (item.submenu) {
+          button.setAttribute('aria-haspopup', 'menu');
+          button.setAttribute('aria-expanded', 'false');
+          button.addEventListener('click', () => { openSub(button, item.submenu); entries(open.sub.box)[0]?.focus(); });
+          button.addEventListener('mouseenter', () => openSub(button, item.submenu));
+        } else {
+          button.addEventListener('click', () => { close(); item.run(); });
+          if (!box.classList.contains('submenu')) button.addEventListener('mouseenter', closeSub);
+        }
+        box.append(button);
+      }
+    }
+  }
+
+  function openSub(owner, items) {
+    if (open.sub?.owner === owner) return;
+    closeSub();
+    const box = el('div', { class: 'menu submenu', role: 'menu', 'aria-label': owner.textContent });
+    open.sub = { owner, box };
+    build(items, box);
+    document.body.append(box);
+    owner.setAttribute('aria-expanded', 'true');
+    const at = owner.getBoundingClientRect();
+    const size = box.getBoundingClientRect();
+    place(box, at.right + 2 + size.width > innerWidth ? at.left - size.width - 2 : at.right + 2, at.top - 5);
+  }
+
+  function show(x, y, items, { from = null } = {}) {
+    close();
+    const box = el('div', { id: 'menu', class: `menu${from ? ' pop' : ''}`, role: 'menu' });
+    open = { box, from, previous: from || document.activeElement, sub: null };
+    build(items, box);
+    document.body.append(box);
+    place(box, x, y);
+  }
+
+  function key(e) {
+    if (!open) return;
+    const sub = open.sub?.box.contains(document.activeElement);
+    const box = sub ? open.sub.box : open.box;
+    const list = entries(box);
+    const at = list.indexOf(document.activeElement);
+    const owner = open.sub?.owner;
+    const go = (i) => list[(i + list.length) % list.length]?.focus();
+    const swatch = document.activeElement?.classList.contains('swatch');
+    const handlers = {
+      Escape: () => {
+        if (!open.sub) return close();
+        closeSub();
+        return owner.focus();
+      },
+      ArrowDown: () => go(at + 1),
+      ArrowUp: () => go(at < 0 ? -1 : at - 1),
+      Home: () => go(0),
+      End: () => go(-1),
+      ArrowRight: () => {
+        if (swatch) return go(at + 1);
+        if (document.activeElement?.getAttribute('aria-haspopup')) document.activeElement.click();
+        return undefined;
+      },
+      ArrowLeft: () => {
+        if (swatch) return go(at - 1);
+        if (sub) { closeSub(); owner.focus(); }
+        return undefined;
+      },
+      Tab: close,
+    };
+    if (!handlers[e.key]) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handlers[e.key]();
+  }
+
+  window.addEventListener('mousedown', (e) => { if (!e.target.closest('.menu')) close(); }, true);
+  window.addEventListener('keydown', key, true);
+  window.addEventListener('blur', close);
+  return { show, close };
+})();
+const popupMenu = menus.show;
+const closeMenu = menus.close;
 
 function formatSize(n) {
   if (n < 1024) return `${n} B`;

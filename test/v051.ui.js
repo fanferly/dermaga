@@ -370,7 +370,7 @@ module.exports = async (ctx) => {
       await app().evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
       await app().close();
       await launch(own);
-      await page().click('#btn-about');
+      await page().click('#btn-settings');
       const early = page().getByLabel('Include pre-releases');
       const check = () => page().getByRole('button', { name: 'Check for updates', exact: true }).click();
       assert.strictEqual(await early.isChecked(), true);

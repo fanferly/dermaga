@@ -109,7 +109,7 @@ function cleanServer(input) {
 }
 
 const EDITOR_CHOICES = ['auto', 'notepad++', 'notepad', 'gedit', 'gnome-text-editor', 'kate', 'mousepad', 'code', 'custom'];
-const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 240, panelWidth: 380, panelOpen: true, showHidden: false, followTerminal: true, lastDownloadDir: '',
+const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 260, panelWidth: 380, panelOpen: true, showHidden: false, followTerminal: true, lastDownloadDir: '',
   localOpen: false, localShowHidden: false, localSplit: 0.5, termHeight: 260, lastLocalDir: '', localDirs: {}, editor: 'auto', editorPath: '',
   sidebarCollapsed: false, updateCheck: true, lastUpdateCheck: 0, skippedVersion: '', lastUpdateDir: '',
   lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [] };

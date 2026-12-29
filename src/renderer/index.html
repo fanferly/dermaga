@@ -13,20 +13,26 @@
   <div id="app">
     <aside id="sidebar">
       <header class="side-head">
-        <img src="../../assets/icon.png" alt="" width="20" height="20">
+        <img src="../../assets/icon.png" alt="" width="22" height="22">
         <strong id="brand-name"></strong>
+        <button id="btn-settings" class="tool" data-icon="settings" aria-label="Settings" title="Settings"></button>
         <button id="btn-collapse" class="tool" data-icon="panel-left-close" aria-label="Collapse sidebar" title="Collapse sidebar (Ctrl+Shift+B)"></button>
-        <button id="btn-about" class="tool" data-icon="info" aria-label="About" title="About"></button>
       </header>
-      <input id="search" type="search" placeholder="Search servers" aria-label="Search servers">
-      <div class="side-actions">
-        <button id="btn-add" class="tool" data-icon="plus" aria-label="Add server" title="Add server"></button>
-        <button id="btn-folder" class="tool" data-icon="folder-plus" aria-label="New server folder" title="New folder"></button>
-        <button id="btn-import" class="tool" data-icon="arrow-down-up" aria-label="Import or export" title="Import or export connections"></button>
+      <div class="search-box">
+        <input id="search" type="search" placeholder="Search servers" aria-label="Search servers" title="Search servers (Ctrl+K)" spellcheck="false">
+        <span id="search-hint" aria-hidden="true">Ctrl+K</span>
+        <span id="search-count" role="status" hidden></span>
+        <button id="search-clear" type="button" class="icon" aria-label="Clear search" title="Clear search (Esc)" hidden></button>
       </div>
-      <div id="tree" role="tree" aria-label="Servers"></div>
+      <div class="side-actions">
+        <button id="btn-add" class="tool labelled" data-icon="plus" aria-label="Add server" title="Add server"><span class="tool-label">Server</span></button>
+        <button id="btn-folder" class="tool" data-icon="folder-plus" aria-label="New group" title="New group"></button>
+        <button id="btn-import" class="tool labelled" data-icon="arrow-down-up" aria-label="Import or export" title="Import or export connections" aria-haspopup="menu"><span class="tool-label">Import / Export</span></button>
+      </div>
+      <div id="tree" role="tree" aria-label="Servers" aria-multiselectable="true"></div>
       <div id="rail">
         <button id="btn-expand" class="tool" data-icon="panel-left-open" aria-label="Expand sidebar" title="Expand sidebar (Ctrl+Shift+B)"></button>
+        <hr aria-hidden="true">
         <div id="rail-servers"></div>
       </div>
     </aside>
@@ -134,6 +140,7 @@
   <script src="icons.js"></script>
   <script src="util.js"></script>
   <script src="sidebar.js"></script>
+  <script src="serverform.js"></script>
   <script src="tabs.js"></script>
   <script src="filelist.js"></script>
   <script src="files.js"></script>

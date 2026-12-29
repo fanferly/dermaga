@@ -96,13 +96,13 @@ module.exports = async (ctx) => {
   await step('splitters: double click for the default, arrow keys when focused', async () => {
     const centre = async (selector) => { const b = await box(selector); return selector === '#hsplit' ? [b.x + b.width / 2, b.y + 2] : [b.x + 2, b.y + b.height / 2]; };
     await page().mouse.dblclick(...(await centre(bars.left)));
-    await until(() => settings().sidebarWidth === 240, 'sidebar default');
+    await until(() => settings().sidebarWidth === 260, 'sidebar default');
     await page().mouse.dblclick(...(await centre(bars.gutter)));
     await until(() => settings().localSplit === 0.5, 'split default');
     await page().locator(bars.left).press('ArrowRight');
-    await until(async () => (await widths()).sidebar === 250, 'arrow');
+    await until(async () => (await widths()).sidebar === 270, 'arrow');
     await page().locator(bars.left).press('Shift+ArrowLeft');
-    await until(() => settings().sidebarWidth === 200, 'shift arrow');
+    await until(() => settings().sidebarWidth === 220, 'shift arrow');
     await page().locator(bars.gutter).press('ArrowRight');
     await until(() => Math.abs(settings().localSplit - 0.52) < 0.001, 'split arrow');
     const tall = settings().termHeight;
@@ -139,25 +139,25 @@ module.exports = async (ctx) => {
   });
 
   await step('sidebar collapses to a rail by button, Ctrl+Shift+B and dragging; connected servers stay marked', async () => {
-    const collapsed = async () => (await widths()).sidebar === 40;
+    const collapsed = async () => (await widths()).sidebar === 52;
     await page().click('#btn-collapse');
     await until(collapsed, 'collapsed by the button');
     assert.ok(!(await page().locator('#tree').isVisible()) && !(await page().locator('#search').isVisible()));
     const mark = page().locator('#rail-servers button');
-    assert.deepStrictEqual([await mark.count(), await mark.getAttribute('aria-label'), await mark.innerText()], [1, 'Example server (Connected)', 'E']);
+    assert.deepStrictEqual([await mark.count(), await mark.getAttribute('aria-label'), await mark.innerText()], [1, 'Example server, connected', 'EX']);
     await shot('v40-sidebar-rail-1280');
-    await until(() => settings().sidebarCollapsed === true && settings().sidebarWidth === 240, 'saved');
+    await until(() => settings().sidebarCollapsed === true && settings().sidebarWidth === 260, 'saved');
     await page().click('#btn-expand');
-    await until(async () => (await widths()).sidebar === 240, 'expanded');
+    await until(async () => (await widths()).sidebar === 260, 'expanded');
     await page().locator('.term-pane.active .xterm-screen').click();
     await page().keyboard.press('Control+Shift+B');
     await until(collapsed, 'collapsed by the keys');
     await page().keyboard.press('Control+Shift+B');
-    await until(async () => (await widths()).sidebar === 240, 'expanded by the keys');
+    await until(async () => (await widths()).sidebar === 260, 'expanded by the keys');
     let bar = await box(bars.left);
     await drag(bar.x + 2, 400, 60, 400);
     await until(collapsed, 'collapsed by dragging');
-    assert.strictEqual(settings().sidebarWidth, 240, 'the width from before is kept');
+    assert.strictEqual(settings().sidebarWidth, 260, 'the width from before is kept');
     await relaunch(profile);
     assert.ok(await collapsed(), 'still collapsed after a restart');
     assert.strictEqual(await page().locator('#rail-servers button').count(), 0);
@@ -165,7 +165,7 @@ module.exports = async (ctx) => {
     await drag(bar.x + 2, 400, 300, 400);
     await until(async () => (await widths()).sidebar === 300, 'dragged open');
     await page().mouse.dblclick(301, 400);
-    await until(() => settings().sidebarWidth === 240, 'default');
+    await until(() => settings().sidebarWidth === 260, 'default');
   });
 
   await step('file panel collapses by its button, Files, Ctrl+Shift+E and dragging past the minimum', async () => {
@@ -186,7 +186,7 @@ module.exports = async (ctx) => {
     const chosen = (await widths()).panel;
     bar = await box(bars.right);
     /* Below the minimum, but not far enough to mean it. */
-    await drag(bar.x + 2, 400, 1280 - 240, 400);
+    await drag(bar.x + 2, 400, 1280 - 260, 400);
     assert.strictEqual((await widths()).panel, 280);
     await page().mouse.dblclick((await box(bars.right)).x + 2, 400);
     bar = await box(bars.right);
@@ -321,7 +321,7 @@ module.exports = async (ctx) => {
       await until(() => asked.length > before, 'asked again');
       await sleep(500);
       assert.ok(!(await bar().isVisible()), 'the skipped version is not offered again');
-      await page().click('#btn-about');
+      await page().click('#btn-settings');
       await page().getByLabel('Check for updates automatically').uncheck();
       await until(() => stored().updateCheck === false, 'saved');
       await dialogButton('Close').click();
@@ -331,7 +331,7 @@ module.exports = async (ctx) => {
 
     await step('update: the About button says what it found; a portable copy opens the release page', async () => {
       await app().evaluate(({ shell }) => { global.opened = []; shell.openExternal = async (url) => { global.opened.push(url); }; });
-      await page().click('#btn-about');
+      await page().click('#btn-settings');
       await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
       await page().getByText('Version 9.0.0 is available; see the bar at the top.').waitFor();
       await shot('v49-about-update');
@@ -344,7 +344,7 @@ module.exports = async (ctx) => {
 
     const offer = async () => {
       await launch({ DERMAGA_UPDATE_EXE: path.join(installDir, 'Dermaga.exe') });
-      await page().click('#btn-about');
+      await page().click('#btn-settings');
       await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
       await page().getByText('Version 9.0.0 is available').waitFor();
       await dialogButton('Close').click();
@@ -367,7 +367,7 @@ module.exports = async (ctx) => {
       await page().evaluate((s) => window.dermaga.saveServer(s), { name: 'Example server', host: '127.0.0.1', port: server.port, username: server.user });
       await launch({ DERMAGA_UPDATE_EXE: path.join(installDir, 'Dermaga.exe') });
       await connect();
-      await page().click('#btn-about');
+      await page().click('#btn-settings');
       await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
       await page().getByText('Version 9.0.0 is available').waitFor();
       await dialogButton('Close').click();
@@ -400,7 +400,7 @@ module.exports = async (ctx) => {
       await sleep(3500);
       assert.strictEqual(await page().locator('.toast').count(), 0);
       assert.ok(!(await bar().isVisible()));
-      await page().click('#btn-about');
+      await page().click('#btn-settings');
       await page().getByRole('button', { name: 'Check for updates', exact: true }).click();
       await page().getByText('Could not check: GitHub cannot be reached').waitFor();
       await dialogButton('Close').click();
@@ -412,7 +412,7 @@ module.exports = async (ctx) => {
 
   await step('startup times in About, copied without folders, servers or user names', async () => {
     await relaunch(profile);
-    await page().click('#btn-about');
+    await page().click('#btn-settings');
     await page().locator('.startup summary').click();
     await page().locator('.startup td').first().waitFor();
     const table = await page().locator('.startup table').innerText();

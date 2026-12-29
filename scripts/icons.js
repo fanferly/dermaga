@@ -9,9 +9,10 @@ const fs = require('fs');
 const path = require('path');
 
 const USED = [
-  'a-arrow-down', 'a-arrow-up', 'arrow-down-up', 'arrow-left', 'arrow-right', 'arrow-up', 'bookmark', 'columns-2', 'download', 'eye', 'file',
-  'file-symlink', 'folder', 'folder-plus', 'folder-symlink', 'house', 'info', 'locate-fixed', 'panel-left-close', 'panel-left-open', 'panel-right',
-  'panel-right-close', 'plus', 'refresh-cw', 'search', 'server', 'square-terminal', 'triangle-alert', 'upload',
+  'a-arrow-down', 'a-arrow-up', 'arrow-down-up', 'arrow-left', 'arrow-right', 'arrow-up', 'bookmark', 'chevron-right', 'columns-2', 'download',
+  'ellipsis', 'eye', 'file', 'file-symlink', 'folder', 'folder-plus', 'folder-symlink', 'house', 'locate-fixed', 'panel-left-close',
+  'panel-left-open', 'panel-right', 'panel-right-close', 'plus', 'refresh-cw', 'search', 'server', 'settings', 'square-terminal', 'triangle-alert',
+  'upload', 'x',
 ];
 const SHAPES = ['path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect'];
 const source = path.join(__dirname, '..', 'node_modules', 'lucide-static');

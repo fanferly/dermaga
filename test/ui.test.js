@@ -111,7 +111,7 @@ async function until(check, what, timeout = 20000) {
 
     await step('empty state, About', async () => {
       await both('01-empty');
-      await page.click('#btn-about');
+      await page.click('#btn-settings');
       assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.5\.1\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
       await shot('02-about');
       await dialogButton('Close').click();
@@ -288,7 +288,7 @@ async function until(check, what, timeout = 20000) {
           await dialog.getByRole('button', { name: 'Show password' }).click();
           assert.strictEqual(await input.getAttribute('type'), 'text');
           if (round === 1) await shot('23-server-form-shown');
-          await dialog.getByLabel('Authentication').selectOption('key');
+          await dialog.getByLabel('Sign in with').selectOption('key');
           assert.strictEqual(await input.getAttribute('type'), 'password', 'passphrase');
           await dialog.getByRole('button', { name: 'Show password' }).filter({ visible: true }).click();
           assert.strictEqual(await input.getAttribute('type'), 'text');
@@ -755,7 +755,7 @@ async function until(check, what, timeout = 20000) {
       await dialog.getByLabel('Name').first().fill('Database');
       await dialog.getByLabel('Host').fill('db.example');
       await dialog.getByLabel('User name').fill('demo');
-      await dialog.locator('label.half', { hasText: 'Folder' }).locator('select').selectOption({ label: 'Production' });
+      await dialog.getByLabel('Group').selectOption({ label: 'Production' });
       await dialogButton('Save').click();
       await page.waitForSelector('#tree .row.server');
       await app.evaluate(({ dialog: d }, file) => { d.showSaveDialog = async () => ({ canceled: false, filePath: file }); }, exported);
