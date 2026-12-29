@@ -223,6 +223,10 @@ test('delete and permissions on a server: counted, cancellable, never through a 
     fs.symlinkSync(outside, path.join(box, 'link'));
     assert.deepStrictEqual((await bulk.chmodMany(sftp, box, ['link'], { mode: 0o700, recursive: true })).done, 0);
     assert.strictEqual(fs.statSync(outside).mode & 0o777, 0o755);
+    fs.symlinkSync(path.join(outside, 'keep/precious'), path.join(box, 'file-link'));
+    const chosen = await bulk.chmodMany(sftp, box, ['file-link'], { mode: 0o700, recursive: true });
+    assert.deepStrictEqual([chosen.done, chosen.failed, chosen.warnings], [0, [], ['1 link was left unchanged.']]);
+    untouched();
     /* A folder that could not be read is opened up first; one that loses its bits comes last. */
     fs.chmodSync(path.join(box, 'c/sub'), 0);
     assert.deepStrictEqual((await bulk.chmodMany(sftp, box, ['c'], { mode: 0o755, recursive: true, fileMode: 0o644 })).failed, []);
@@ -347,4 +351,31 @@ test('transfers keep dates, carry rwx only to a new file, and never make a progr
     store.setSettings({ keepDates: false });
     assert.strictEqual(createStore(dir).settings().keepDates, false);
   });
+});
+
+/* A server where a folder or a file turns into a link between being listed and being worked on. */
+test('delete and permissions look again before going into a folder or changing a file', async () => {
+  const DIR = 0o040755;
+  const FILE = 0o100644;
+  const LINK = 0o120777;
+  const asked = [];
+  const modes = { '/x': DIR, '/x/folder': LINK, '/x/file': LINK };
+  const reply = (cb, value) => setImmediate(() => cb(null, value));
+  const sftp = {
+    lstat: (p, cb) => reply(cb, { mode: modes[p] }),
+    /* What a following stat would say of the same names. */
+    stat: (p, cb) => reply(cb, { mode: p === '/x/file' ? FILE : DIR }),
+    readdir: (p, cb) => {
+      asked.push(['list', p]);
+      reply(cb, p === '/x' ? [{ filename: 'folder', attrs: { mode: DIR } }, { filename: 'file', attrs: { mode: FILE } }] : [{ filename: 'precious', attrs: { mode: FILE } }]);
+    },
+    chmod: (p, mode, cb) => { asked.push(['chmod', p]); setImmediate(() => cb(null)); },
+    unlink: (p, cb) => { asked.push(['unlink', p]); setImmediate(() => cb(null)); },
+    rmdir: (p, cb) => { asked.push(['rmdir', p]); setImmediate(() => cb(null)); },
+  };
+  await bulk.chmodMany(sftp, '/', ['x'], { mode: 0o700, recursive: true, fileMode: 0o600 });
+  assert.deepStrictEqual(asked, [['list', '/x'], ['chmod', '/x']]);
+  asked.length = 0;
+  await bulk.removeMany(sftp, '/', ['x']);
+  assert.deepStrictEqual(asked, [['list', '/x'], ['unlink', '/x/folder'], ['unlink', '/x/file'], ['rmdir', '/x']]);
 });
