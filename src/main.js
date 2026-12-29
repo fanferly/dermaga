@@ -583,8 +583,6 @@ function registerIpc() {
   });
   handle('files:mkdir', async (id, dir, name) => files.mkdir(await tab(id).session.sftp(), remoteDir(dir), str(name, 255)));
   handle('files:rename', async (id, dir, from, to) => files.rename(await tab(id).session.sftp(), remoteDir(dir), str(from), str(to, 255)));
-  handle('files:delete', async (id, dir, list) => files.remove(await tab(id).session.sftp(), remoteDir(dir), names(list)));
-  handle('files:chmod', async (id, dir, list, mode) => files.chmod(await tab(id).session.sftp(), remoteDir(dir), names(list), mode));
 
   const conflict = (t) => (name, target, info) => prompt(t.id, 'conflict', { name, path: target, info });
   const links = (t, dir) => async (data) => {
@@ -844,12 +842,23 @@ function registerEditIpc(conflict) {
   handle('edit:show', (id) => shell.showItemInFolder(edits.file(str(id, 64))));
   handle('edit:unsaved', async (tabId) => (await edits.unsaved(ownedBy(tab(str(tabId, 64))))).length);
 
-  const operation = async (t, label, work) => {
+  /* quiet: milliseconds before work that is usually over at once is shown at all. */
+  const operation = async (t, label, work, { quiet = 0 } = {}) => {
     const op = { id: nextOperation++, tabId: t.id, label, detail: '', abort: new AbortController() };
     operations.set(op.id, op);
     const view = (running) => ({ id: op.id, label: op.label, detail: op.detail, server: t.session.server.name, running, cancelling: op.abort.signal.aborted });
-    const update = () => send('ops:update', view(true));
-    update();
+    let waiting = quiet > 0;
+    const update = () => { if (!waiting) send('ops:update', view(true)); };
+    const show = setTimeout(() => { waiting = false; update(); }, quiet);
+    if (!quiet) update();
+    let sent = 0;
+    /* "12 of 340", a few times a second; the last one always. */
+    const count = (done, total) => {
+      op.detail = `${done} of ${total}`;
+      if (done !== total && Date.now() - sent < 100) return;
+      sent = Date.now();
+      update();
+    };
     try {
       const sftp = await t.session.sftp();
       return await work({
@@ -859,12 +868,30 @@ function registerEditIpc(conflict) {
         canExec: () => t.session.canExec(),
         ask: conflict(t),
         progress: (index, total, name) => { op.detail = total > 1 ? `${index + 1} of ${total}: ${name}` : name; update(); },
+        count,
       });
     } finally {
+      clearTimeout(show);
       operations.delete(op.id);
       send('ops:update', view(false));
     }
   };
+  const QUIET = 250;
+  handle('files:delete', (id, dir, list) => {
+    const t = tab(id);
+    remoteDir(dir);
+    names(list);
+    return operation(t, 'Deleting', (ctx) => bulk.removeMany(ctx.sftp, dir, list, ctx.signal, ctx.count), { quiet: QUIET });
+  });
+  handle('files:chmod', (id, dir, list, mode, options) => {
+    const t = tab(id);
+    remoteDir(dir);
+    names(list);
+    const { recursive, fileMode } = options === undefined ? {} : obj(options);
+    const change = { mode, recursive: recursive === true, fileMode: fileMode === undefined ? mode : fileMode };
+    if (![change.mode, change.fileMode].every((m) => Number.isInteger(m) && m >= 0 && m <= 0o7777)) throw new Error('Invalid permissions');
+    return operation(t, 'Setting permissions', (ctx) => bulk.chmodMany(ctx.sftp, dir, list, change, ctx.signal, ctx.count), { quiet: QUIET });
+  });
   handle('ops:duplicate', (id, dir, list, dest) => {
     const t = tab(id);
     remoteDir(dir);
@@ -902,7 +929,7 @@ async function mayQuit(question, confirmLabel) {
   const lines = [];
   if (unsaved) lines.push(`${unsaved} edited file${unsaved === 1 ? ' is' : 's are'} not uploaded. The local cop${unsaved === 1 ? 'y is' : 'ies are'} kept and offered again next time.`);
   if (transferring) lines.push('File transfers are still running and will be cancelled. All sessions will be disconnected.');
-  else if (operations.size) lines.push('Files are still being copied or moved on the server. All sessions will be disconnected.');
+  else if (operations.size) lines.push('Work on files on the server is still running. All sessions will be disconnected.');
   else if ([...tabs.values()].some((t) => !t.local)) lines.push('Open sessions will be disconnected.');
   if (programs) lines.push('Programs are still running in local terminals. They will be ended.');
   const { response } = await dialog.showMessageBox(win, {

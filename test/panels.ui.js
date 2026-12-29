@@ -434,4 +434,51 @@ module.exports = async (ctx) => {
     await assert.rejects(page().evaluate(() => window.dermaga.addBookmark(null, 'relative')), /full path/);
     await assert.rejects(page().evaluate(() => window.dermaga.addBookmark('nope', '/x')), /tab is closed/);
   });
+
+  await step('delete and recursive permissions run as work with progress, Cancel and a report', async () => {
+    const bulk = path.join(remote, 'bulk');
+    for (let i = 0; i < 2500; i++) put(bulk, `many/f${i}`);
+    put(bulk, 'tree/a/b.txt');
+    fs.symlinkSync('../../../server.js', path.join(bulk, 'tree/a/link'));
+    fs.chmodSync(path.join(remote, 'server.js'), 0o644);
+    server.own(bulk);
+    await goto('#path', bulk);
+    await remoteRow('tree').click({ button: 'right' });
+    await page().getByRole('menuitem', { name: 'Permissions…' }).click();
+    await page().getByText('Also change everything inside the folders').click();
+    await page().getByLabel('Octal value for folders').fill('700');
+    await page().getByLabel('Octal value for files').fill('640');
+    await shot('p2-permissions-recursive');
+    await dialogButton('Apply').click();
+    await page().getByText('1 link was left unchanged.').waitFor();
+    await dialogButton('Close').click();
+    assert.deepStrictEqual(['tree', 'tree/a', 'tree/a/b.txt'].map((n) => fs.statSync(path.join(bulk, n)).mode & 0o777), [0o700, 0o700, 0o640]);
+    assert.strictEqual(fs.statSync(path.join(remote, 'server.js')).mode & 0o777, 0o644);
+
+    /* A server that takes its time, so that the work can be watched and stopped. */
+    const sftpModule = require.resolve('ssh2/lib/protocol/SFTP.js');
+    await ctx.app.evaluate((_, file) => {
+      const { SFTP } = process.mainModule.require(file);
+      global.unlink = SFTP.prototype.unlink;
+      SFTP.prototype.unlink = function slow(...args) { setTimeout(() => global.unlink.apply(this, args), 15); };
+    }, sftpModule);
+    await remoteRow('many').click();
+    await page().keyboard.press('Delete');
+    await dialogButton('Delete').click();
+    await page().locator('.operation', { hasText: /Deleting: \d+ of 2501/ }).waitFor();
+    await shot('p2-delete-progress');
+    await page().locator('.operation button', { hasText: 'Cancel' }).click();
+    await page().getByText(/Delete was cancelled\. \d+ of 2501 items were finished\./).waitFor();
+    await dialogButton('Close').click();
+    await page().locator('#operations').waitFor({ state: 'hidden' });
+    const left = fs.readdirSync(path.join(bulk, 'many')).length;
+    assert.ok(left > 0 && left < 2500, String(left));
+    await ctx.app.evaluate((_, file) => { process.mainModule.require(file).SFTP.prototype.unlink = global.unlink; }, sftpModule);
+    await remoteRow('many').click();
+    await page().keyboard.press('Delete');
+    await dialogButton('Delete').click();
+    await until(async () => (await remoteRow('many').count()) === 0, 'deleted', 60000);
+    assert.ok(!fs.existsSync(path.join(bulk, 'many')));
+    await goto('#path', remote);
+  });
 };

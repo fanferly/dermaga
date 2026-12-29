@@ -30,14 +30,32 @@ const Properties = (() => {
       mode = parseInt(octal.value, 8);
       for (const [box, bit] of boxes) box.checked = !!(mode & bit);
     });
+    /* Inside folders, files and folders are set apart: a folder needs x, a file rarely does. */
+    const recursive = el('input', { type: 'checkbox' });
+    const files = el('input', { type: 'text', value: (mode & 0o666).toString(8).padStart(3, '0'), maxlength: '4', spellcheck: 'false' });
+    const what = el('span', { text: 'Octal value' });
+    const inside = el('div', { class: 'perm-inside' });
+    let filesTouched = false;
+    files.addEventListener('input', () => { filesTouched = true; });
+    recursive.addEventListener('change', () => {
+      if (!filesTouched) files.value = (mode & 0o666).toString(8).padStart(3, '0');
+      what.textContent = recursive.checked ? 'Octal value for folders' : 'Octal value';
+      inside.replaceChildren(...(recursive.checked ? [el('label', {}, el('span', { text: 'Octal value for files' }), files),
+        el('p', { class: 'hint', text: 'Folders get the permissions above. Links are left unchanged.' })] : []));
+    });
+    const hasFolder = items.some((e) => e.type === 'dir');
+    const digits = /^[0-7]{3,4}$/;
     const ok = await modal({
       title: items.length === 1 ? `Permissions of ${Panel.clean(items[0].name)}` : `Permissions of ${items.length} items`,
-      body: [...rows, el('label', {}, el('span', { text: 'Octal value' }), octal)],
+      body: [...rows, el('label', {}, what, octal),
+        hasFolder ? el('label', { class: 'check' }, recursive, el('span', { text: 'Also change everything inside the folders' })) : null, inside],
       cancelValue: false,
-      submit: () => (/^[0-7]{3,4}$/.test(octal.value) ? null : 'Enter 3 or 4 digits from 0 to 7.'),
+      submit: () => (digits.test(octal.value) && (!recursive.checked || digits.test(files.value)) ? null : 'Enter 3 or 4 digits from 0 to 7.'),
       buttons: [{ label: 'Cancel', value: false }, { label: 'Apply', value: true, primary: true }],
     }).promise;
-    return ok ? parseInt(octal.value, 8) : null;
+    if (!ok) return null;
+    const value = parseInt(octal.value, 8);
+    return { mode: value, recursive: recursive.checked, fileMode: recursive.checked ? parseInt(files.value, 8) : value };
   }
 
   const exact = (n) => `${formatSize(n)} (${n.toLocaleString('en-US')} byte${n === 1 ? '' : 's'})`;
@@ -144,7 +162,8 @@ const Properties = (() => {
       const next = await permissions([e]);
       if (next === null) return;
       try {
-        await api.chmodFiles(tabId, dir, [name], next);
+        const report = await api.chmodFiles(tabId, dir, [name], next.mode, next);
+        if (report.failed.length) toast(`${report.failed.length} item${report.failed.length === 1 ? '' : 's'} could not be changed: ${Panel.clean(report.failed[0].error)}`);
         Object.assign(e, await api.fileInfo(tabId, dir, name));
         mode.text.textContent = rights(e);
         changed();

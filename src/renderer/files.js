@@ -372,13 +372,13 @@ const Files = (() => {
           el('ul', { class: 'names' }, shown.map((n) => el('li', { text: Panel.clean(n) })), names.length > shown.length ? el('li', { text: `… and ${names.length - shown.length} more` }) : null),
         ];
         const ok = await confirmBox(`Delete ${names.length} item${names.length === 1 ? '' : 's'} from the server?`, body, 'Delete', true);
-        return ok ? after(api.deleteFiles(t.id, dir, names)) : undefined;
+        return ok ? serverOperation(t, dir, 'Delete', api.deleteFiles(t.id, dir, names)) : undefined;
       }
       case 'edit': return items.length === 1 ? edit(items[0], 'default') : undefined;
       case 'duplicate': return names.length ? duplicate(items) : undefined;
       case 'move': return names.length ? moveTo(items) : undefined;
       case 'properties': return properties();
-      case 'chmod': return names.length ? Properties.permissions(items).then((mode) => (mode === null ? undefined : after(api.chmodFiles(t.id, dir, names, mode)))) : undefined;
+      case 'chmod': return names.length ? Properties.permissions(items).then((next) => (next === null ? undefined : serverOperation(t, dir, 'Permission change', api.chmodFiles(t.id, dir, names, next.mode, next)))) : undefined;
       default: return undefined;
     }
   }

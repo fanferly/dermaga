@@ -388,6 +388,8 @@ dialog.properties { width: 640px; }
 .bookmark-list li { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .bookmark-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; unicode-bidi: isolate; user-select: text; }
 .bookmark-list button { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
+.perm-inside { display: flex; flex-direction: column; gap: 6px; }
+.perm-inside:empty { display: none; }
 .perm-row { display: grid; grid-template-columns: 70px repeat(3, 1fr); align-items: center; }
 .import-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 dialog label.import-row { display: grid; grid-template-columns: 16px minmax(0, 1.6fr) minmax(0, 1fr) 84px; flex-direction: row; align-items: center; gap: 8px; padding: 4px 10px; }

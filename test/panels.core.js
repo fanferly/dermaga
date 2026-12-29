@@ -189,3 +189,76 @@ test('bookmarks and recent folders are kept with limits, and go with their serve
   fs.writeFileSync(path.join(dir, 'settings.json'), '{"bookmarks":{"__proto__":["/a"],"ok":[1,"/a","/a"],"bad key":["/a"]},"recent":[]}');
   assert.deepStrictEqual(createStore(dir).settings().bookmarks, { ok: ['/a'] });
 });
+
+test('delete and permissions on a server: counted, cancellable, never through a link', { skip: LINUX }, async (t) => {
+  const { server, box, sftp } = await connected(t);
+  const outside = path.join(server.home, 'outside');
+  put(outside, 'keep/precious', 'p');
+  fs.chmodSync(path.join(outside, 'keep/precious'), 0o640);
+  const fill = (name) => {
+    for (let i = 0; i < 20; i++) put(box, `${name}/sub/f${i}`, 'x');
+    put(box, `${name}/top.sh`, '#!/bin/sh\n');
+    fs.symlinkSync(outside, path.join(box, `${name}/sub/to-folder`));
+    fs.symlinkSync(path.join(outside, 'keep/precious'), path.join(box, `${name}/sub/to-file`));
+    server.own(box);
+    server.own(outside);
+  };
+  const untouched = () => {
+    assert.strictEqual(fs.readFileSync(path.join(outside, 'keep/precious'), 'utf8'), 'p');
+    assert.strictEqual(fs.statSync(path.join(outside, 'keep/precious')).mode & 0o777, 0o640);
+    assert.strictEqual(fs.statSync(path.join(outside, 'keep')).mode & 0o777, 0o755);
+  };
+  const modeOf = (name) => fs.lstatSync(path.join(box, name)).mode & 0o7777;
+
+  await t.test('recursive permissions: folders and files apart, links left alone', async () => {
+    fill('c');
+    const counts = [];
+    const report = await bulk.chmodMany(sftp, box, ['c'], { mode: 0o750, recursive: true, fileMode: 0o600 }, undefined, (done, total) => counts.push([done, total]));
+    assert.deepStrictEqual([report.total, report.done, report.failed, report.warnings], [23, 23, [], ['2 links were left unchanged.']]);
+    assert.deepStrictEqual(counts.at(-1), [23, 23]);
+    assert.deepStrictEqual([modeOf('c'), modeOf('c/sub'), modeOf('c/top.sh'), modeOf('c/sub/f3')], [0o750, 0o750, 0o600, 0o600]);
+    untouched();
+    /* A chosen link is not followed either. */
+    fs.symlinkSync(outside, path.join(box, 'link'));
+    assert.deepStrictEqual((await bulk.chmodMany(sftp, box, ['link'], { mode: 0o700, recursive: true })).done, 0);
+    assert.strictEqual(fs.statSync(outside).mode & 0o777, 0o755);
+    /* A folder that could not be read is opened up first; one that loses its bits comes last. */
+    fs.chmodSync(path.join(box, 'c/sub'), 0);
+    assert.deepStrictEqual((await bulk.chmodMany(sftp, box, ['c'], { mode: 0o755, recursive: true, fileMode: 0o644 })).failed, []);
+    assert.strictEqual(modeOf('c/sub/f3'), 0o644);
+    assert.deepStrictEqual((await bulk.chmodMany(sftp, box, ['c'], { mode: 0o600, recursive: true })).failed, []);
+    assert.deepStrictEqual([modeOf('c'), modeOf('c/sub/f3')], [0o600, 0o600]);
+    for (const bad of [-1, 0o10000, 1.5, '755']) assert.throws(() => bulk.chmodMany(sftp, box, ['c'], { mode: bad }), /Invalid permissions/);
+    assert.throws(() => bulk.chmodMany(sftp, box, ['c'], { mode: 0o755, recursive: true, fileMode: 99999 }), /Invalid permissions/);
+    fs.chmodSync(path.join(box, 'c'), 0o755);
+  });
+
+  await t.test('failures are reported for each item and the rest goes on', async () => {
+    fill('e');
+    put(box, 'e/sealed/inner', 'x');
+    server.own(path.join(box, 'e/sealed'));
+    execFileSync('chown', ['root:root', path.join(box, 'e/sealed'), path.join(box, 'e/sealed/inner')]);
+    const changed = await bulk.chmodMany(sftp, box, ['e', 'absent'], { mode: 0o755, recursive: true, fileMode: 0o644 });
+    assert.deepStrictEqual(changed.failed.map((f) => f.name).sort(), ['absent', 'e/sealed', 'e/sealed/inner']);
+    assert.strictEqual(modeOf('e/sub/f1'), 0o644);
+    const removed = await bulk.removeMany(sftp, box, ['e', 'absent']);
+    assert.deepStrictEqual(removed.failed.map((f) => f.name).sort(), ['absent', 'e/sealed/inner']);
+    assert.deepStrictEqual(fs.readdirSync(path.join(box, 'e')), ['sealed']);
+    assert.strictEqual(removed.done, removed.total - 3);
+    untouched();
+  });
+
+  await t.test('delete counts every item, can be stopped, and removes links only', async () => {
+    fill('d');
+    const stop = new AbortController();
+    const first = await bulk.removeMany(sftp, box, ['d'], stop.signal, (done) => { if (done >= 5) stop.abort(); });
+    assert.ok(first.cancelled && first.done >= 5 && first.done < first.total && fs.existsSync(path.join(box, 'd')), JSON.stringify(first));
+    const counts = [];
+    const second = await bulk.removeMany(sftp, box, ['d'], undefined, (done, total) => counts.push([done, total]));
+    assert.deepStrictEqual([second.failed, second.cancelled, second.done], [[], false, second.total]);
+    assert.deepStrictEqual(counts.at(-1), [second.total, second.total]);
+    assert.ok(!fs.existsSync(path.join(box, 'd')));
+    untouched();
+    await assert.rejects(async () => { const r = await bulk.removeMany(sftp, box, ['..']); if (r.failed.length) throw new Error(r.failed[0].error); }, /Invalid file name/);
+  });
+});
