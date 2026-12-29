@@ -157,7 +157,7 @@ const Panel = (() => {
   /* A long path keeps its end, where the folders differ. */
   const shortPath = (p) => {
     const text = clean(p);
-    return text.length > 42 ? `…${[...text].slice(-40).join('')}` : text;
+    return text.length > 36 ? `…${[...text].slice(-34).join('')}` : text;
   };
 
   /*

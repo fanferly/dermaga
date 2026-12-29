@@ -415,6 +415,8 @@ dialog label.import-row > .details { grid-column: 2 / -1; display: flex; flex-wr
 .menu kbd:empty { display: none; }
 .menu .more, .menu .group-icon, .menu .tick { display: flex; flex: none; }
 .menu .tick { width: 14px; color: var(--spark); }
+/* Beside ticks the other entries line up with the words, not with the ticks. */
+.menu:has(> [role=menuitemcheckbox]) > [role=menuitem] { padding-left: 32px; }
 .menu .more { color: var(--muted); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .menu-heading { padding: 4px 8px 6px; color: var(--muted); font-size: 12px; }
