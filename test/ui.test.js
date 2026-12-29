@@ -905,6 +905,11 @@ async function until(check, what, timeout = 20000) {
       get page() { return page; },
       get app() { return app; },
     });
+    await require('./extreme.ui')({
+      step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
 
     await step('navigation away from the app is blocked', async () => {
       const current = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getURL());

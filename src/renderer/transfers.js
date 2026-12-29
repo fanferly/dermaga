@@ -25,6 +25,8 @@ const Transfers = (() => {
     const s = Math.max(1, Math.ceil(seconds));
     if (s < 60) return `${s} s left`;
     const m = Math.round(s / 60);
+    /* An estimate that far off says nothing more. */
+    if (m >= 6000) return 'over 99 h left';
     return m < 60 ? `${m} min left` : `${Math.floor(m / 60)} h ${m % 60} min left`;
   }
 
