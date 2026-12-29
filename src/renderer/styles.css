@@ -603,3 +603,13 @@ dialog.settings .modal-buttons { grid-area: done; margin: 0; padding: 10px 28px 
 .settings-pane .about .hint { margin: 0; }
 .settings-pane .legal { max-width: 460px; white-space: pre-line; color: #C6CAD2; }
 .settings-pane .about-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+/* Export: which servers. */
+.export-what { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.export-list { display: flex; flex-direction: column; gap: 4px; max-height: min(220px, 30vh); overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.export-list[hidden] { display: none; }
+.export-list label { flex: none; min-width: 0; }
+dialog .export-list label > span { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+dialog .export-what > label > span { color: var(--ink); }
+dialog .export-list .export-group > span { font-weight: 600; }
+.export-list p { margin: 4px 0 0; }

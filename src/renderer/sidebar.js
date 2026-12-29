@@ -670,7 +670,85 @@ const Sidebar = (() => {
     return reload();
   }
 
-  /* only: the ids of the servers to export; without it everything is. */
+  /*
+   * "All servers" or "Selected servers", and for the latter a list with a tick per server and
+   * per group. The list is only there while it is wanted.
+   */
+  function serverPicker(only, changed) {
+    const ticked = new Set(only || []);
+    const list = el('div', { class: 'export-list', role: 'group', 'aria-label': 'Servers to export', hidden: true });
+    const radio = (text, value) => {
+      const input = el('input', { type: 'radio', name: 'export-what', value, checked: value === (only ? 'some' : 'all') });
+      return { input, label: el('label', { class: 'check' }, input, el('span', { text })) };
+    };
+    const all = radio('All servers', 'all');
+    const some = radio('Selected servers', 'some');
+    const tick = (name, depth, cls) => {
+      const box = el('input', { type: 'checkbox' });
+      const row = el('label', { class: `check ${cls}` }, box, el('span', { text: name, title: name }));
+      row.style.paddingLeft = `${depth * 18}px`;
+      return { box, row };
+    };
+    function fill() {
+      const groups = [];
+      const rows = [];
+      const boxes = new Map();
+      const sync = () => {
+        for (const [id, box] of boxes) box.checked = ticked.has(id);
+        for (const { box, ids } of groups) {
+          const n = ids.filter((id) => ticked.has(id)).length;
+          box.checked = !!n && n === ids.length;
+          box.indeterminate = n > 0 && n < ids.length;
+        }
+        changed();
+      };
+      const add = (s, depth) => {
+        const { box, row } = tick(s.name, depth, 'export-server');
+        boxes.set(s.id, box);
+        box.addEventListener('change', () => { if (box.checked) ticked.add(s.id); else ticked.delete(s.id); sync(); });
+        rows.push(row);
+        return s.id;
+      };
+      const inside = (id, seen = new Set()) => [
+        ...data.servers.filter((s) => parentOf(s.folderId) === id).map((s) => s.id),
+        ...childGroups(id).filter((f) => !seen.has(f.id) && seen.add(f.id)).flatMap((f) => inside(f.id, seen)),
+      ];
+      const tree = (parent, depth, seen) => {
+        for (const f of childGroups(parent)) {
+          if (seen.has(f.id) || !inside(f.id).length) continue;
+          seen.add(f.id);
+          const { box, row } = tick(f.name, depth, 'export-group');
+          const ids = inside(f.id);
+          box.addEventListener('change', () => { for (const id of ids) if (box.checked) ticked.add(id); else ticked.delete(id); sync(); });
+          groups.push({ box, ids });
+          rows.push(row);
+          for (const s of data.servers.filter((x) => parentOf(x.folderId) === f.id).sort(byName)) add(s, depth + 1);
+          tree(f.id, depth + 1, seen);
+        }
+      };
+      tree(null, 0, new Set());
+      const loose = data.servers.filter((s) => !parentOf(s.folderId)).sort(byName);
+      if (loose.length && groups.length) rows.push(el('p', { class: 'hint', text: 'Without a group' }));
+      for (const s of loose) add(s, 0);
+      list.replaceChildren(...rows);
+      sync();
+    }
+    const update = () => {
+      list.hidden = !some.input.checked;
+      if (some.input.checked) fill();
+      else list.replaceChildren();
+      changed();
+    };
+    for (const { input } of [all, some]) input.addEventListener('change', update);
+    if (only) queueMicrotask(update);
+    return {
+      node: el('div', { class: 'export-what' }, all.label, some.label, list),
+      all: () => all.input.checked,
+      ids: () => data.servers.filter((s) => ticked.has(s.id)).map((s) => s.id),
+    };
+  }
+
+  /* only: the ids of the servers ticked to begin with; without it everything is exported. */
   async function exportConnections(only = null) {
     await App.secretsReady;
     const available = App.info.secretsAvailable;
@@ -683,21 +761,35 @@ const Sidebar = (() => {
       labelled('File password (at least 10 characters)', first), labelled('Repeat the file password', again),
       el('p', { class: 'hint', text: 'The file password cannot be recovered. Without it the passwords in the file cannot be read.' }));
     include.addEventListener('change', () => { fields.hidden = !include.checked; if (include.checked) first.focus(); });
-    const what = only ? `the ${only.length === 1 ? 'selected server and its groups' : `${only.length} selected servers and their groups`}` : 'your groups and servers';
+    /* What was said about the choice goes away once the choice changes. */
+    const picker = serverPicker(only, () => {
+      say();
+      const error = picker.node.closest('form')?.querySelector('.form-error');
+      if (error) error.hidden = true;
+    });
+    const about = el('p');
+    const say = () => {
+      const n = picker.ids().length;
+      const what = picker.all() ? 'your groups and servers'
+        : !n ? 'the servers you tick and their groups' : `the ${n === 1 ? 'selected server and its groups' : `${n} selected servers and their groups`}`;
+      about.textContent = `Saves ${what} to a file. Private key files and trusted host keys are not included.`;
+    };
+    say();
     let result = null;
     await modal({
       title: only ? 'Export selected' : 'Export connections',
       cancelValue: false,
       focus: null,
-      body: [el('p', { text: `Saves ${what} to a file. Private key files and trusted host keys are not included.` }),
+      body: [about, picker.node,
         el('label', { class: 'check' }, include, el('span', { text: 'Include saved passwords' })),
         available ? null : el('p', { class: 'hint', text: 'Secure storage is not available on this computer, so there are no saved passwords to include.' }),
         fields],
       buttons: [{ label: 'Cancel', value: false }, { label: 'Export…', value: true, primary: true }],
       submit: async () => {
+        if (!picker.all() && !picker.ids().length) return 'Tick at least one server.';
         if (include.checked && first.value.length < 10) return 'The file password must have at least 10 characters.';
         if (include.checked && first.value !== again.value) return 'The two file passwords are not the same.';
-        result = await api.exportConnections(include.checked, include.checked ? first.value : '', only);
+        result = await api.exportConnections(include.checked, include.checked ? first.value : '', picker.all() ? null : picker.ids());
         return null;
       },
     }).promise;
