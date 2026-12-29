@@ -167,7 +167,7 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 #btn-new { align-self: center; margin-left: 6px; }
 #btn-split { align-self: center; margin-left: 4px; }
 #btn-tabs { align-self: center; margin-left: 4px; color: #9AA0AB; font-variant-numeric: tabular-nums; }
-.tab { position: relative; display: flex; align-items: center; gap: 7px; flex: 0 1 196px; min-width: 120px; padding: 3px 3px 0 12px; border-right: 1px solid var(--line); color: #B4B9C3; cursor: pointer; white-space: nowrap; }
+.tab { position: relative; display: flex; align-items: center; gap: 7px; flex: 0 1 196px; min-width: 148px; padding: 3px 3px 0 12px; border-right: 1px solid var(--line); color: #B4B9C3; cursor: pointer; white-space: nowrap; }
 /* The line on top is the colour of the group. */
 .tab::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--group, transparent); opacity: .55; }
 .tab.active { background: var(--night); color: var(--ink); }
@@ -176,6 +176,8 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .tab .name { display: flex; flex: 1; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; }
 .tab .label { flex: 0 1 auto; min-width: 2ch; unicode-bidi: isolate; }
 .tab .sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #9AA0AB; font-size: 12px; unicode-bidi: isolate; }
+/* A number is all that tells two tabs apart, so the name gives way first. */
+.tab .sub.number { flex: none; }
 .tab button.icon { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: #9AA0AB; }
 .tab .state { flex: none; font-size: 11px; width: 10px; text-align: center; }
 .tab.connected .state { color: #5fd38a; }

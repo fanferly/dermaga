@@ -508,6 +508,7 @@ const Tabs = (() => {
     }
     node.querySelector('.label').textContent = t.title;
     node.querySelector('.sub').textContent = sub;
+    node.querySelector('.sub').classList.toggle('number', /^\d+$/.test(sub));
     renderHead(t, label);
   }
 

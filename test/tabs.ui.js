@@ -146,6 +146,11 @@ module.exports = async (ctx) => {
     const wrap = () => page().locator('#tabwrap').getAttribute('class');
     await until(async () => /more-left/.test(await wrap()) && !/more-right/.test(await wrap()), 'shade on the left');
     await shot('tabs-overflow-min');
+    /* However narrow, the number that tells tabs of one name apart is all there. */
+    assert.deepStrictEqual(await page().evaluate(() => [...document.querySelectorAll('.tab .sub.number')].map((n) => {
+      const [own, room] = [n.getBoundingClientRect(), n.parentNode.getBoundingClientRect()];
+      return own.width > 3 && own.right <= room.right + 1 && n.scrollWidth <= Math.ceil(own.width);
+    })), Array(9).fill(true));
     await page().locator('#tabs').evaluate((n) => { n.scrollLeft = 0; });
     await until(async () => /more-right/.test(await wrap()) && !/more-left/.test(await wrap()), 'shade on the right');
     assert.strictEqual(await page().locator('#btn-tabs').innerText(), '10');

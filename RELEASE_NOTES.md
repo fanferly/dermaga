@@ -17,7 +17,7 @@ New in 0.6.0:
 
 Downloads:
 
-- **Dermaga-Setup-0.5.1.exe**: Windows installer.
+- **Dermaga-Setup-0.6.0.exe**: Windows installer.
 - **Dermaga-0.6.0-win-x64.zip**: Windows portable. Unzip the whole folder first, then run `Dermaga.exe`.
 - **Dermaga-0.6.0-linux-x64.deb**: Debian, Ubuntu and relatives.
 - **Dermaga-0.6.0-linux-x64.AppImage**: other Linux systems. On Ubuntu 23.10 and newer it needs an AppArmor profile; see the README.
