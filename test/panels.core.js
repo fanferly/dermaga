@@ -17,6 +17,7 @@ const { createSecrets } = require('../src/core/secrets');
 const { createHostKeys } = require('../src/core/hostkeys');
 const { Session } = require('../src/core/session');
 const { createStore } = require('../src/core/store');
+const { TransferQueue } = require('../src/core/transfers');
 
 const made = [];
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dermaga-test-')); made.push(d); return d; };
@@ -260,5 +261,90 @@ test('delete and permissions on a server: counted, cancellable, never through a 
     assert.ok(!fs.existsSync(path.join(box, 'd')));
     untouched();
     await assert.rejects(async () => { const r = await bulk.removeMany(sftp, box, ['..']); if (r.failed.length) throw new Error(r.failed[0].error); }, /Invalid file name/);
+  });
+});
+
+test('transfers keep dates, carry rwx only to a new file, and never make a program of a download', { skip: LINUX }, async (t) => {
+  const { server, session, sftp, box } = await connected(t);
+  const here = tmp();
+  const PAST = 1_600_000_000;
+  const make = (dir, name, mode, content = name) => {
+    const p = put(dir, name, content);
+    fs.chmodSync(p, mode);
+    fs.utimesSync(p, PAST, PAST);
+    return p;
+  };
+  const state = (p) => { const st = fs.statSync(p); return [st.mode & 0o7777, Math.floor(st.mtimeMs / 1000)]; };
+  const overwrite = async () => ({ action: 'overwrite' });
+  const run = async (queue, method, ...args) => {
+    await queue[method](...args);
+    for (let i = 0; queue.busy(); i++) { assert.ok(i < 500, 'transfer'); await new Promise((r) => setTimeout(r, 20)); }
+    assert.deepStrictEqual(queue.list().filter((j) => j.state !== 'done').map((j) => j.error), []);
+    queue.clearFinished();
+  };
+  let keep = true;
+  const queue = new TransferQueue(() => session.sftp(), 2, { keepDates: () => keep, platform: 'linux' });
+
+  await t.test('upload', async () => {
+    const sources = [make(here, 'tool.sh', 0o755), make(here, 'secret', 0o600), make(here, 'odd', 0o7777), make(here, 'locked', 0o444), make(here, 'over', 0o755, 'new contents')];
+    put(box, 'over', 'old');
+    fs.chmodSync(path.join(box, 'over'), 0o604);
+    server.own(box);
+    await run(queue, 'addUploads', sources, box, overwrite);
+    assert.deepStrictEqual(['tool.sh', 'secret', 'odd', 'locked', 'over'].map((n) => state(path.join(box, n))),
+      [[0o755, PAST], [0o600, PAST], [0o777, PAST], [0o444, PAST], [0o604, PAST]]);
+    assert.strictEqual(fs.readFileSync(path.join(box, 'over'), 'utf8'), 'new contents');
+  });
+
+  await t.test('without "Keep file dates", and from Windows', async () => {
+    keep = false;
+    await run(queue, 'addUploads', [make(here, 'now', 0o750)], box, overwrite);
+    assert.strictEqual(state(path.join(box, 'now'))[0], 0o750);
+    assert.ok(state(path.join(box, 'now'))[1] > PAST + 1000);
+    keep = true;
+    const windows = new TransferQueue(() => session.sftp(), 2, { platform: 'win32' });
+    await run(windows, 'addUploads', [make(here, 'from-windows', 0o777)], box, overwrite);
+    const [mode, time] = state(path.join(box, 'from-windows'));
+    assert.deepStrictEqual([mode & 0o7111, time], [0, PAST]);
+  });
+
+  await t.test('download', async () => {
+    const down = tmp();
+    make(box, 'run', 0o4755);
+    make(box, 'plain', 0o644);
+    server.own(box);
+    fs.chmodSync(path.join(box, 'run'), 0o4755);
+    make(down, 'plain', 0o755, 'there before');
+    await run(queue, 'addDownloads', box, ['run', 'plain'], down, overwrite);
+    for (const name of ['run', 'plain']) {
+      const [mode, time] = state(path.join(down, name));
+      assert.deepStrictEqual([mode & 0o7111, time], [0, PAST], name);
+    }
+    keep = false;
+    await run(queue, 'addDownloads', box, ['run'], tmp(), overwrite);
+    keep = true;
+  });
+
+  await t.test('a server that refuses times and permissions does not fail the transfer', async () => {
+    const refuse = (...args) => args.at(-1)(Object.assign(new Error('Permission denied'), { code: 3 }));
+    Object.assign(sftp, { futimes: refuse, fchmod: refuse });
+    try {
+      await run(queue, 'addUploads', [make(here, 'refused', 0o700)], box, overwrite);
+    } finally {
+      delete sftp.futimes;
+      delete sftp.fchmod;
+    }
+    assert.strictEqual(fs.readFileSync(path.join(box, 'refused'), 'utf8'), 'refused');
+    assert.ok(state(path.join(box, 'refused'))[1] > PAST + 1000, 'the refusal was met');
+  });
+
+  await t.test('the setting is on until switched off, and only true or false is taken', () => {
+    const dir = tmp();
+    const store = createStore(dir);
+    assert.strictEqual(store.settings().keepDates, true);
+    store.setSettings({ keepDates: 'no' });
+    assert.strictEqual(store.settings().keepDates, true);
+    store.setSettings({ keepDates: false });
+    assert.strictEqual(createStore(dir).settings().keepDates, false);
   });
 });

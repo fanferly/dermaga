@@ -481,4 +481,27 @@ module.exports = async (ctx) => {
     assert.ok(!fs.existsSync(path.join(bulk, 'many')));
     await goto('#path', remote);
   });
+
+  await step('an upload and a download from the panels keep the date and gain no execute bit', async () => {
+    const PAST = 1600000000;
+    const mine = put(pc, 'dated.sh', '#!/bin/sh\n');
+    fs.chmodSync(mine, 0o755);
+    fs.utimesSync(mine, PAST, PAST);
+    const theirs = put(remote, 'dated-run', 'x');
+    fs.chmodSync(theirs, 0o755);
+    fs.utimesSync(theirs, PAST, PAST);
+    server.own(theirs);
+    await page().locator('#localpanel [data-local=refresh]').click();
+    await page().locator('#panel [data-act=refresh]').click();
+    await page().locator('#locallist .file', { hasText: 'dated.sh' }).click();
+    await page().locator('#localpanel [data-local=upload]').click();
+    const sent = path.join(remote, 'dated.sh');
+    await until(async () => (await remoteRow('dated.sh').count()) === 1 && fs.statSync(sent).mtimeMs === PAST * 1000, 'uploaded with its date');
+    assert.strictEqual(fs.statSync(sent).mode & 0o777, 0o755);
+    await remoteRow('dated-run').click();
+    await page().locator('#panel [data-act=download]').click();
+    const got = path.join(pc, 'dated-run');
+    await until(async () => fs.existsSync(got) && fs.statSync(got).mtimeMs === PAST * 1000, 'downloaded with its date');
+    assert.strictEqual(fs.statSync(got).mode & 0o111, 0);
+  });
 };

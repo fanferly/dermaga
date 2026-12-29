@@ -147,7 +147,7 @@ function openTab(serverId) {
   const id = newId();
   const { Session } = sessions();
   const session = new Session({ server, hostkeys, secrets, wsl, networkKeys, prompt: (kind, data) => prompt(id, kind, data) });
-  const queue = new TransferQueue(() => session.sftp());
+  const queue = new TransferQueue(() => session.sftp(), 2, { keepDates: () => store.settings().keepDates !== false });
   queue.on('update', (jobs) => send('transfer:update', id, jobs));
   addTab({ id, serverId: server.id, session, queue });
   return { tabId: id, server };

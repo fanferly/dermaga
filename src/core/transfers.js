@@ -81,9 +81,16 @@ async function freePart(path, taken) {
   throw new Error('Could not create a temporary file');
 }
 
+/* The times of the source, for the copy. A server or disk that refuses them does not fail the transfer. */
+const timesOf = (atime, mtime) => (Number.isFinite(mtime) && mtime >= 0 && mtime <= 0xffffffff
+  ? [Number.isFinite(atime) && atime >= 0 && atime <= 0xffffffff ? Math.floor(atime) : Math.floor(mtime), Math.floor(mtime)] : null);
+
 class TransferQueue extends EventEmitter {
-  constructor(getSftp, concurrency = 2) {
+  /* options: keepDates() says whether copies take the dates of their source; platform is that of this PC. */
+  constructor(getSftp, concurrency = 2, { keepDates = () => true, platform = process.platform } = {}) {
     super();
+    this.keepDates = keepDates;
+    this.platform = platform;
     this.getSftp = getSftp;
     this.concurrency = concurrency;
     this.jobs = new Map();
@@ -339,7 +346,8 @@ class TransferQueue extends EventEmitter {
     let handle = null;
     let part = null;
     try {
-      const size = (await file.stat()).size;
+      const local = await file.stat();
+      const size = local.size;
       job.size = size;
       if (job.partPath) await call(sftp, 'unlink', job.partPath).catch(() => {});
       job.partPath = null;
@@ -350,7 +358,12 @@ class TransferQueue extends EventEmitter {
       }
       if (job.stop) throw new Stopped();
       /* "w" on an existing file keeps its owner and permissions. */
-      handle = await call(sftp, 'open', target, job.overwrite ? 'w' : 'wx');
+      /*
+       * A new file takes the read, write and execute bits of the local one, never setuid, setgid
+       * or sticky. Windows has no such bits to give, so the server decides there.
+       */
+      const mode = !job.overwrite && this.platform !== 'win32' ? local.mode & 0o777 : null;
+      handle = await call(sftp, 'open', target, job.overwrite ? 'w' : 'wx', ...(mode === null ? [] : [{ mode }]));
       job.touched = true;
       if (!job.overwrite) { part = target; job.partPath = target; }
       await pipeline(job, size, async (position, length) => {
@@ -364,6 +377,10 @@ class TransferQueue extends EventEmitter {
         await sftpWrite(sftp, handle, buffer, length, position);
         progress(length);
       });
+      /* The server's umask applied when the file was made; say the bits again. */
+      if (mode !== null) await call(sftp, 'fchmod', handle, mode).catch(() => {});
+      const times = this.keepDates() ? timesOf(local.atimeMs / 1000, local.mtimeMs / 1000) : null;
+      if (times) await call(sftp, 'futimes', handle, ...times).catch(() => {});
       await call(sftp, 'close', handle);
       handle = null;
       const written = (await call(sftp, 'stat', target)).size;
@@ -386,13 +403,15 @@ class TransferQueue extends EventEmitter {
     let file = null;
     let part = null;
     try {
-      const size = (await call(sftp, 'fstat', handle)).size;
+      const remote = await call(sftp, 'fstat', handle);
+      const size = remote.size;
       job.size = size;
       if (job.partPath) await fsp.rm(job.partPath, { force: true }).catch(() => {});
       job.partPath = null;
       if (!job.overwrite && (await localStat(job.dst))) throw new Error('A file with this name already exists');
       part = await freePart(job.dst, localStat);
-      file = await fsp.open(part, 'wx');
+      /* Never an execute bit, whatever the file has on the server. */
+      file = await fsp.open(part, 'wx', 0o666);
       job.partPath = part;
       await pipeline(job, size, async (position, length) => {
         const buffer = Buffer.allocUnsafe(length);
@@ -407,6 +426,8 @@ class TransferQueue extends EventEmitter {
       });
       const after = (await call(sftp, 'fstat', handle)).size;
       const written = (await file.stat()).size;
+      const times = this.keepDates() ? timesOf(remote.atime, remote.mtime) : null;
+      if (times) await file.utimes(...times).catch(() => {});
       await file.close();
       file = null;
       if (written !== size || after !== size) throw new Error('Size check failed: the copy does not match the source');
