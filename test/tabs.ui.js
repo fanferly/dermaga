@@ -150,7 +150,9 @@ module.exports = async (ctx) => {
     await until(async () => /more-right/.test(await wrap()) && !/more-left/.test(await wrap()), 'shade on the right');
     assert.strictEqual(await page().locator('#btn-tabs').innerText(), '10');
     await page().click('#btn-tabs');
-    assert.strictEqual(await page().locator('#menu [role^=menuitem]').count(), 10);
+    /* In this narrow window the two text buttons are in the list as well. */
+    assert.strictEqual(await page().locator('#menu [role^=menuitem]').count(), 12);
+    assert.ok(await page().locator('#btn-larger').isHidden());
     await page().keyboard.type('needle');
     assert.strictEqual(await page().locator('#menu [role^=menuitem]:visible').count(), 1);
     await shot('tabs-list');

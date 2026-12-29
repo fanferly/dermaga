@@ -52,6 +52,10 @@ textarea { resize: vertical; }
 #app.local > #panel { grid-column: 5; grid-row: 3; }
 #app.local #empty { overflow: auto; justify-content: safe center; }
 #app.collapsed #empty, #app.collapsed .term-status { display: none; }
+#app.local.localfull > #localpanel { grid-column: 3 / -1; }
+#app.local.localfull > #panel, #app.local.localfull:not(.narrow) > #gutter { display: none; }
+#app.local.localfull.narrow > #localpanel { display: flex; }
+#app.local.localfull.narrow #tab-remote { visibility: hidden; }
 #hsplit { background: var(--line); cursor: row-resize; touch-action: none; }
 /*
  * The bars stay thin, but 12 px catch the pointer: mostly over the neighbour after the bar,
@@ -161,6 +165,7 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 #tabwrap::after { right: 0; background: linear-gradient(to left, rgba(0,0,0,.8), transparent); }
 #tabwrap.more-left::before, #tabwrap.more-right::after { opacity: 1; }
 #btn-new { align-self: center; margin-left: 6px; }
+#btn-split { align-self: center; margin-left: 4px; }
 #btn-tabs { align-self: center; margin-left: 4px; color: #9AA0AB; font-variant-numeric: tabular-nums; }
 .tab { position: relative; display: flex; align-items: center; gap: 7px; flex: 0 1 196px; min-width: 120px; padding: 3px 3px 0 12px; border-right: 1px solid var(--line); color: #B4B9C3; cursor: pointer; white-space: nowrap; }
 /* The line on top is the colour of the group. */
@@ -188,7 +193,31 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 #find-count { min-width: 66px; text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #terminals { flex: 1; min-height: 0; position: relative; }
 .term-pane { position: absolute; inset: 0; display: none; flex-direction: column; }
-.term-pane.active { display: flex; }
+.term-pane.shown { display: flex; }
+.pane-head { display: none; }
+#terminals.split > .term-pane > .pane-head { display: flex; flex: none; align-items: center; gap: 7px; height: 24px; padding: 2px 10px 0; background: var(--surface); border-top: 2px solid var(--group, rgba(255,255,255,.16)); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; cursor: default; }
+.pane-head .state { font-size: 10px; }
+.pane-head .state.connected { color: #5fd38a; }
+.pane-head .state.error { color: var(--rose); }
+.pane-head .label { flex: 0 1 auto; min-width: 2ch; unicode-bidi: isolate; }
+.pane-head .sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+.pane-head .head-group { margin-left: auto; padding: 0 6px; font-size: 11px; max-width: 40%; }
+#terminals.split > .term-pane.active > .pane-head { background: #22252c; color: var(--ink); font-weight: 600; }
+/* The focused pane has a frame; it lies over the terminal and takes no room. */
+#terminals.split > .term-pane.active::after { content: ""; position: absolute; inset: 0; z-index: 4; border: 1px solid var(--spark); pointer-events: none; }
+#terminals.row > .term-pane[data-slot=a] { right: auto; width: calc((100% - 4px) * var(--ratio)); }
+#terminals.row > .term-pane[data-slot=b] { left: calc((100% - 4px) * var(--ratio) + 4px); }
+#terminals.col > .term-pane[data-slot=a] { bottom: auto; height: calc((100% - 4px) * var(--ratio)); }
+#terminals.col > .term-pane[data-slot=b] { top: calc((100% - 4px) * var(--ratio) + 4px); }
+#split-bar { position: absolute; z-index: 6; background: var(--line); touch-action: none; }
+#split-bar::before { content: ""; position: absolute; }
+#terminals.row > #split-bar { top: 0; bottom: 0; width: 4px; left: calc((100% - 4px) * var(--ratio)); cursor: col-resize; }
+#terminals.row > #split-bar::before { top: 0; bottom: 0; left: -4px; right: -4px; }
+#terminals.col > #split-bar { left: 0; right: 0; height: 4px; top: calc((100% - 4px) * var(--ratio)); cursor: row-resize; }
+#terminals.col > #split-bar::before { left: 0; right: 0; top: -4px; bottom: -4px; }
+#split-bar:focus-visible { background: var(--spark); }
+@media (hover: hover) and (pointer: fine) { #split-bar:hover { background: var(--spark); } }
+#terminals.split > .term-pane > .term-status.top { top: 24px; }
 .term-host { flex: 1; min-height: 0; margin: 6px 0 2px 8px; overflow: hidden; }
 .term-host .xterm { height: 100%; }
 .term-host .xterm .xterm-viewport { background-color: var(--night) !important; }

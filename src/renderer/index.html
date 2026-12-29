@@ -42,6 +42,7 @@
         <div id="tabwrap"><div id="tabs" role="tablist" aria-label="Terminals"></div></div>
         <button id="btn-new" class="tool" data-icon="plus" aria-label="New terminal" aria-haspopup="menu" title="New terminal or server (Ctrl+Shift+T opens the last used terminal)"></button>
         <button id="btn-tabs" class="tool labelled quiet" aria-haspopup="menu" title="All tabs (Ctrl+Shift+PageUp and PageDown move the current one)" data-icon="chevron-down" hidden><span class="tool-label"></span></button>
+        <button id="btn-split" class="tool" aria-label="Split terminal" aria-haspopup="menu" title="Split terminal (Ctrl+Shift+D; Ctrl+Shift+O moves between the two)"></button>
         <div class="tab-tools">
           <button id="btn-smaller" class="tool" data-icon="a-arrow-down" aria-label="Smaller terminal text" title="Smaller terminal text"></button>
           <button id="btn-larger" class="tool" data-icon="a-arrow-up" aria-label="Larger terminal text" title="Larger terminal text"></button>
@@ -56,7 +57,7 @@
         <button id="find-next" class="tool quiet" data-icon="arrow-down" aria-label="Next" title="Next (Enter)"></button>
         <button id="find-close" class="tool quiet" data-icon="x" aria-label="Close find" title="Close (Esc)"></button>
       </div>
-      <div id="terminals"></div>
+      <div id="terminals"><div id="split-bar" role="separator" aria-label="Split between the two terminals" tabindex="0" hidden></div></div>
       <div id="empty"></div>
     </main>
     <div class="splitter" data-side="right" role="separator" aria-orientation="vertical" aria-label="File panel width" tabindex="0"></div>

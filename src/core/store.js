@@ -145,7 +145,8 @@ const EDITOR_CHOICES = ['auto', 'notepad++', 'notepad', 'gedit', 'gnome-text-edi
 const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 260, panelWidth: 380, panelOpen: true, showHidden: false, followTerminal: true, lastDownloadDir: '',
   localOpen: false, localShowHidden: false, localSplit: 0.5, termHeight: 260, lastLocalDir: '', localDirs: {}, editor: 'auto', editorPath: '',
   sidebarCollapsed: false, updateCheck: true, lastUpdateCheck: 0, skippedVersion: '', lastUpdateDir: '',
-  lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [], columns: {}, keepDates: true, bookmarks: {}, recent: {} };
+  lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [], columns: {}, keepDates: true, bookmarks: {}, recent: {},
+  splitDirection: 'row' };
 
 function createStore(dir, notify) {
   const serversFile = path.join(dir, 'servers.json');
@@ -373,6 +374,7 @@ function createStore(dir, notify) {
       if (Number.isFinite(patch.lastUpdateCheck)) settings.lastUpdateCheck = patch.lastUpdateCheck;
       for (const k of ['lastDownloadDir', 'lastLocalDir', 'editorPath', 'skippedVersion', 'lastUpdateDir', 'lastShell']) if (typeof patch[k] === 'string') settings[k] = patch[k];
       if (EDITOR_CHOICES.includes(patch.editor)) settings.editor = patch.editor;
+      if (patch.splitDirection === 'row' || patch.splitDirection === 'col') settings.splitDirection = patch.splitDirection;
       /* Key files on other computers that the user allowed, each by its exact path. */
       if (Array.isArray(patch.networkKeys)) settings.networkKeys = patch.networkKeys.filter((p) => typeof p === 'string').slice(-200);
       if (isObject(patch.columns)) settings.columns = cleanColumns({ ...settings.columns, ...patch.columns });

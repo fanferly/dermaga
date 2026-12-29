@@ -5,6 +5,10 @@ const Tabs = (() => {
   const tabs = new Map();
   const order = [];
   let active = null;
+  /* Two tabs side by side or one above the other; the focused one is the active tab. */
+  let split = null;
+  const HEAD = 24;
+  const BAR = 4;
   const STATUS = { connecting: ['◌', 'Connecting'], connected: ['●', 'Connected'], closed: ['○', 'Disconnected'], error: ['!', 'Error'] };
   const RESET_MODES = '\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[!p';
   const THEME = {
@@ -67,21 +71,22 @@ const Tabs = (() => {
     return run;
   }
 
-  async function open(serverId) {
+  /* beside: shown next to the active tab, in a split. */
+  async function open(serverId, beside = false) {
     let opened;
     try { opened = await api.openSession(serverId); } catch (e) { return toast(e.message); }
-    return add(opened.tabId, opened.server.name, serverId, null);
+    return add(opened.tabId, opened.server.name, serverId, null, beside);
   }
 
   /* A terminal on this computer. Without an id the one used last is opened. */
-  async function openLocal(shellId = null) {
+  async function openLocal(shellId = null, beside = false) {
     let opened;
     try { opened = await api.openLocalTerminal(shellId); } catch (e) { return toast(e.message); }
-    return add(opened.tabId, opened.server.name, null, opened.shell);
+    return add(opened.tabId, opened.server.name, null, opened.shell, beside);
   }
 
   /* shell: null for a server, {id, kind, name} for a local terminal. */
-  function add(tabId, title, serverId, shell) {
+  function add(tabId, title, serverId, shell, beside) {
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
       fontSize: App.settings.fontSize,
@@ -101,7 +106,8 @@ const Tabs = (() => {
     const message = el('span');
     const reconnect = el('button', { class: 'primary', text: shell ? 'Restart' : 'Reconnect', onclick: () => doReconnect(tabId) });
     const bar = el('div', { class: 'term-status', hidden: true }, message, reconnect);
-    const pane = el('div', { class: 'term-pane', 'data-tab': tabId }, host, bar);
+    const head = el('div', { class: 'pane-head' }, el('span', { class: 'state', 'aria-hidden': 'true' }), el('span', { class: 'label' }), el('span', { class: 'sub' }), el('span', { class: 'head-group' }));
+    const pane = el('div', { class: 'term-pane', role: 'group', 'data-tab': tabId }, head, host, bar);
     $('#terminals').append(pane);
     const tab = { id: tabId, serverId, shell, title, term, fit, search, pane, host, bar, message, reconnect, status: 'connecting', note: '', files: null, activity: '', cwd: undefined };
     tab.node = tabNode(tab);
@@ -125,28 +131,43 @@ const Tabs = (() => {
     host.addEventListener('mouseup', (e) => {
       if (e.button === 0) setTimeout(() => { if (term.hasSelection()) api.writeClipboard(term.getSelection()); }, 0);
     });
-    pane.addEventListener('contextmenu', (e) => { e.preventDefault(); pasteClipboard(); });
+    /* Whatever is pressed or focused inside a pane makes it the one that is typed into. */
+    const focus = () => { if (split && active !== tabId) activate(tabId); };
+    pane.addEventListener('mousedown', focus, true);
+    pane.addEventListener('focusin', focus);
+    head.addEventListener('mousedown', (e) => { e.preventDefault(); term.focus(); });
+    pane.addEventListener('contextmenu', (e) => { e.preventDefault(); focus(); pasteClipboard(); });
     pane.addEventListener('paste', (e) => {
       e.preventDefault();
       e.stopPropagation();
       paste(tab, e.clipboardData.getData('text/plain'));
     }, true);
 
+    if (beside && tabs.has(active)) split = { ids: [active, tabId], ratio: split?.ratio || 0.5 };
     activate(tabId);
     refit(tab);
     return guard(api.connect(tabId, term.cols, term.rows));
   }
 
   function refit(tab) {
-    if (tab.pane.classList.contains('active') && tab.host.clientWidth > 0 && tab.host.clientHeight > 0) tab.fit.fit();
+    if (!tab.pane.classList.contains('shown') || !tab.host.clientWidth || !tab.host.clientHeight) return;
+    /*
+     * Only when the room or the text changed: xterm's cell width depends a little on the number
+     * of columns, so fitting again for the same room can flip between two of them.
+     */
+    const room = `${tab.host.clientWidth}x${tab.host.clientHeight}@${tab.term.options.fontSize}`;
+    if (room === tab.room) return;
+    tab.room = room;
+    tab.fit.fit();
   }
 
   function activate(id) {
     const changed = active !== id;
+    /* A tab that is not on screen takes the place of the focused one. */
+    if (split && id && !split.ids.includes(id)) split.ids[Math.max(0, split.ids.indexOf(active))] = id;
     active = id;
-    const now = current();
-    if (now) now.activity = '';
-    for (const t of tabs.values()) t.pane.classList.toggle('active', t.id === id);
+    for (const t of tabs.values()) if (onScreen(t)) t.activity = '';
+    showPanes();
     renderTabs();
     if (changed) reveal();
     renderEmpty();
@@ -167,7 +188,7 @@ const Tabs = (() => {
 
   /* ---------- the tab bar ---------- */
   /* Whether the tab is on screen: what is seen is not news. */
-  const onScreen = (t) => t.id === active;
+  const onScreen = (t) => (split ? split.ids.includes(t.id) : t.id === active);
 
   function notice(tab, kind) {
     if (onScreen(tab) || tab.activity === kind || tab.activity === 'bell') return;
@@ -234,7 +255,122 @@ const Tabs = (() => {
       { label: 'Close others', disabled: order.length < 2, run: () => closeOthers(id) },
     ]);
   }
-  const extraTabItems = () => [];
+  const extraTabItems = (id) => [{ label: 'Open beside', disabled: id === active || !!split?.ids.includes(id), run: () => openBeside(id) }];
+
+  /* ---------- split ---------- */
+  const other = () => split?.ids.find((x) => x !== active) || null;
+  function openBeside(id) {
+    if (!tabs.has(id) || id === active) return;
+    if (!split) split = { ids: [active, id], ratio: 0.5 };
+    else if (!split.ids.includes(id)) split.ids[split.ids.indexOf(other())] = id;
+    activate(id);
+  }
+  function sameAgain() {
+    const tab = current();
+    if (tab) (tab.shell ? openLocal(tab.shell.id, true) : open(tab.serverId, true));
+  }
+  function closeSplit() {
+    split = null;
+    activate(active);
+  }
+  function swap() {
+    if (!split) return;
+    split.ids.reverse();
+    activate(active);
+  }
+  function focusOther() {
+    if (split) activate(other());
+  }
+  async function direct(splitDirection) {
+    await App.save({ splitDirection });
+    showPanes();
+    renderTabs();
+    for (const t of tabs.values()) refit(t);
+    placeFind();
+  }
+
+  function splitMenu(anchor = $('#btn-split')) {
+    if (!current()) return;
+    const box = anchor.getBoundingClientRect();
+    const column = App.settings.splitDirection === 'col';
+    const ways = [
+      { label: 'Side by side', checked: !column, run: () => direct('row') },
+      { label: 'Stacked', checked: column, run: () => direct('col') },
+    ];
+    const rest = order.filter((id) => id !== active);
+    popupMenu(box.left, box.bottom + 4, split ? [
+      { label: 'Swap', run: swap }, ...ways, null,
+      { label: 'Close split', run: closeSplit },
+    ] : [
+      { heading: 'Split with' },
+      { label: 'Same server again', run: sameAgain },
+      ...rest.map((id) => { const t = tabs.get(id); return { label: t.sub ? `${t.title}  ${t.sub}` : t.title, run: () => openBeside(id) }; }),
+      null, ...ways,
+    ], { from: anchor });
+    $('#menu button')?.focus();
+  }
+
+  /* The smallest a pane may be: about 20 columns by 4 rows. */
+  function smallest() {
+    const tab = current();
+    const screen = tab?.host.querySelector('.xterm-screen');
+    const cell = screen?.clientWidth ? [screen.clientWidth / tab.term.cols, screen.clientHeight / tab.term.rows] : [App.settings.fontSize * 0.6, App.settings.fontSize * 1.2];
+    return { row: Math.ceil(cell[0] * 20) + 24, col: Math.ceil(cell[1] * 4) + HEAD + 10 };
+  }
+
+  /* Which panes are on screen and where. Nothing is moved in the page, so a terminal keeps what it has. */
+  function showPanes() {
+    const box = $('#terminals');
+    const bar = $('#split-bar');
+    let way = '';
+    if (split) {
+      const min = smallest();
+      /* Too narrow for two beside each other: one above the other until there is room again. */
+      way = App.settings.splitDirection === 'col' || (box.clientWidth && box.clientWidth < 2 * min.row + BAR) ? 'col' : 'row';
+      const total = (way === 'row' ? box.clientWidth : box.clientHeight) - BAR;
+      const least = total > 0 ? min[way] / total : 0;
+      const ratio = least < 0.5 ? Math.min(1 - least, Math.max(least, split.ratio)) : 0.5;
+      box.style.setProperty('--ratio', String(ratio));
+      bar.setAttribute('aria-orientation', way === 'row' ? 'vertical' : 'horizontal');
+      bar.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+      bar.setAttribute('aria-valuemin', String(Math.round(Math.min(least, 0.5) * 100)));
+      bar.setAttribute('aria-valuemax', String(Math.round(Math.max(1 - least, 0.5) * 100)));
+    }
+    box.classList.toggle('split', !!split);
+    box.classList.toggle('row', way === 'row');
+    box.classList.toggle('col', way === 'col');
+    bar.hidden = !split;
+    for (const t of tabs.values()) {
+      const slot = split ? split.ids.indexOf(t.id) : -1;
+      t.pane.classList.toggle('active', t.id === active);
+      t.pane.classList.toggle('shown', onScreen(t));
+      if (slot < 0) delete t.pane.dataset.slot;
+      else t.pane.dataset.slot = ['a', 'b'][slot];
+    }
+    const button = $('#btn-split');
+    button.disabled = !tabs.size;
+    button.setAttribute('aria-pressed', String(!!split));
+    const icon_ = App.settings.splitDirection === 'col' ? 'square-split-vertical' : 'square-split-horizontal';
+    if (button.firstElementChild?.dataset.name !== icon_) button.replaceChildren(icon(icon_));
+  }
+
+  /* The head of a pane says which tab it shows, so that focus does not rest on colour. */
+  function renderHead(t, label) {
+    const head = t.pane.querySelector('.pane-head');
+    const group = t.serverId ? Sidebar.groupOf(t.serverId) : null;
+    head.querySelector('.state').textContent = STATUS[t.status][0];
+    head.querySelector('.state').className = `state ${t.status}`;
+    head.querySelector('.label').textContent = t.title;
+    head.querySelector('.sub').textContent = t.sub;
+    const tag = head.querySelector('.head-group');
+    tag.hidden = !group;
+    tag.textContent = group ? Panel.clean(group.name) : '';
+    for (const node of [tag, t.pane]) {
+      if (group?.color) node.dataset.color = group.color;
+      else delete node.dataset.color;
+    }
+    t.pane.setAttribute('aria-label', `${t.title} ${t.sub}, ${label.toLowerCase()}${t.id === active ? ', focused' : ''}`);
+  }
 
   async function duplicate(id) {
     const source = tabs.get(id);
@@ -372,6 +508,7 @@ const Tabs = (() => {
     }
     node.querySelector('.label').textContent = t.title;
     node.querySelector('.sub').textContent = sub;
+    renderHead(t, label);
   }
 
   function renderTabs() {
@@ -432,6 +569,31 @@ const Tabs = (() => {
     new ResizeObserver(() => { reveal(); }).observe(strip);
     $('#btn-tabs').addEventListener('click', (e) => listMenu(e.currentTarget));
     $('#find-input').addEventListener('input', () => find(false, true));
+    $('#btn-split').addEventListener('click', (e) => splitMenu(e.currentTarget));
+    new ResizeObserver(() => { showPanes(); placeFind(); }).observe($('#terminals'));
+    const bar = $('#split-bar');
+    const column = () => $('#terminals').classList.contains('col');
+    const set = (ratio) => {
+      if (!split) return;
+      split.ratio = Math.min(0.95, Math.max(0.05, ratio));
+      showPanes();
+      placeFind();
+    };
+    const nudge = (by) => (times) => set(Number($('#terminals').style.getPropertyValue('--ratio')) + by * times);
+    App.splitter(bar, {
+      axis: () => (column() ? 'row' : 'col'),
+      start: () => ({
+        move: (e) => {
+          const box = $('#terminals').getBoundingClientRect();
+          set(column() ? (e.clientY - box.top) / box.height : (e.clientX - box.left) / box.width);
+        },
+        end: () => {},
+      }),
+      keys: { ArrowLeft: nudge(-0.02), ArrowUp: nudge(-0.02), ArrowRight: nudge(0.02), ArrowDown: nudge(0.02) },
+      reset: () => set(0.5),
+    });
+    bar.title = 'Split: drag, or use the arrow keys; double-click for halves';
+    showPanes();
   }
 
   /* What the collapsed sidebar still says: which servers are connected. */
@@ -538,6 +700,9 @@ const Tabs = (() => {
     }
     await guard(api.closeSession(id));
     const index = order.indexOf(id);
+    /* Closing one side of a split ends the split; the other side fills the room. */
+    const other = split?.ids.includes(id) ? split.ids.find((x) => x !== id) : null;
+    if (other) split = null;
     order.splice(index, 1);
     tabs.delete(id);
     clearTimeout(tab.folderTimer);
@@ -545,7 +710,8 @@ const Tabs = (() => {
     tab.pane.remove();
     tab.node.remove();
     Transfers.drop(id);
-    if (active === id) activate(order[Math.min(index, order.length - 1)] || null);
+    if (active === id) activate(other || order[Math.min(index, order.length - 1)] || null);
+    else if (other) activate(active);
     else renderTabs();
   }
 
@@ -640,7 +806,12 @@ const Tabs = (() => {
 
   function setFontSize(size) {
     for (const t of tabs.values()) { t.term.options.fontSize = size; refit(t); }
+    showPanes();
   }
 
-  return { open, openLocal, renderRail, render: renderTabs, init, shift, move, placeFind, activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
+  return { open, openLocal, renderRail, render: renderTabs, init, shift, move, placeFind, splitMenu, focusOther, closeSplit,
+    split: () => split && { ids: [...split.ids] },
+    /* A split of a server tab and a local one keeps one arrangement of panels, so that moving between them resizes nothing. */
+    mixedSplit: () => !!split && split.ids.some((id) => !tabs.get(id)?.shell),
+    activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
 })();

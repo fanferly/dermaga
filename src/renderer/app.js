@@ -41,9 +41,12 @@ App.save = async (patch) => {
     root.setProperty('--sidebar', `${sidebar}px`);
     const box = $('#app');
     box.classList.toggle('side-collapsed', !!s.sidebarCollapsed);
-    const local = App.localMode();
+    /* A split with a server tab keeps the server's arrangement while its local side has the focus. */
+    const full = App.localTab() && Tabs.mixedSplit() && !!(s.panelOpen && s.localOpen);
+    const local = App.localMode() || full;
     const narrow = local && innerWidth < NARROW;
     box.classList.toggle('local', local);
+    box.classList.toggle('localfull', full);
     box.classList.toggle('localtab', App.localTab());
     box.classList.toggle('narrow', narrow);
     /* In a narrow window the bar between the panels holds the two tabs instead. */
@@ -479,6 +482,8 @@ App.save = async (patch) => {
       return;
     }
     const run = e.code === 'Tab' ? () => Tabs.cycle(e.shiftKey ? -1 : 1) : e.shiftKey && {
+      KeyD: () => Tabs.splitMenu(),
+      KeyO: Tabs.focusOther,
       PageUp: () => Tabs.shift(-1),
       PageDown: () => Tabs.shift(1),
       KeyT: () => Tabs.openLocal(),
@@ -499,11 +504,12 @@ App.save = async (patch) => {
    * One bar. start() is called on press and returns { move(event), end() }; keys are the
    * arrow keys with the step they stand for; reset() is the double click.
    */
-  function splitter(bar, { axis = 'col', enabled = () => true, start, keys, reset }) {
+  function splitter(bar, { axis: way = 'col', enabled = () => true, start, keys, reset }) {
     bar.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target !== bar || !enabled()) return;
       /* No text selection and no rubber band in the list beside the bar. */
       e.preventDefault();
+      const axis = typeof way === 'function' ? way() : way;
       const drag = start();
       const begin = axis === 'col' ? e.clientX : e.clientY;
       let moved = false;
@@ -533,6 +539,8 @@ App.save = async (patch) => {
       step(e.shiftKey ? 5 : 1);
     });
   }
+
+  App.splitter = splitter;
 
   const set = async (patch) => {
     await App.save(patch);
