@@ -3,7 +3,7 @@
 'use strict';
 /* First, so that the startup times include loading everything below. */
 const STARTED = Date.now();
-const { app, BrowserWindow, Menu, ipcMain, dialog, clipboard, safeStorage, shell, net, session: electronSession } = require('electron');
+const { app, BrowserWindow, Menu, Notification, ipcMain, dialog, clipboard, safeStorage, shell, net, session: electronSession } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -16,6 +16,7 @@ const { createHostKeys } = require('./core/hostkeys');
 const updates = require('./core/updates');
 const startup = require('./core/startup');
 const { TransferQueue } = require('./core/transfers');
+const { watchQueue, notificationText, LONG } = require('./core/notify');
 const files = require('./core/files');
 const bulk = require('./core/bulk');
 const { cdCommand, isEntryName, isNetworkPath, joinRemote } = require('./core/paths');
@@ -147,10 +148,37 @@ function openTab(serverId) {
   const id = newId();
   const { Session } = sessions();
   const session = new Session({ server, hostkeys, secrets, wsl, networkKeys, prompt: (kind, data) => prompt(id, kind, data) });
-  const queue = new TransferQueue(() => session.sftp(), 2, { keepDates: () => store.settings().keepDates !== false });
+  const queue = new TransferQueue(() => session.sftp(), store.settings().concurrency, { keepDates: () => store.settings().keepDates !== false });
   queue.on('update', (jobs) => send('transfer:update', id, jobs));
+  watchQueue(queue, (batch) => announce(batch, server.name), { long: testNotify.after ?? LONG });
   addTab({ id, serverId: server.id, session, queue });
   return { tabId: id, server };
+}
+
+/* ---------- notifications ---------- */
+/* In the tests they are written down; a packaged program never looks at these variables. */
+const testNotify = !app.isPackaged && process.env.DERMAGA_NOTIFY_LOG ? { log: process.env.DERMAGA_NOTIFY_LOG, after: Number(process.env.DERMAGA_NOTIFY_AFTER) || 0 } : {};
+/* Kept, so that a click still arrives. */
+const shown = new Set();
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+/* A long batch of transfers has ended. Said only while the window is not the one in use. */
+function announce(batch, serverName) {
+  if (!store.settings().notifyTransfers || !win || win.isDestroyed() || win.isFocused()) return;
+  const text = notificationText(batch, serverName, { markup: process.platform === 'linux' });
+  if (testNotify.log) return void fs.appendFileSync(testNotify.log, `${JSON.stringify(text)}\n`);
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({ ...text, icon: path.join(__dirname, '..', 'assets', 'icon.png') });
+  shown.add(notification);
+  notification.on('click', () => { showWindow(); shown.delete(notification); });
+  notification.on('close', () => shown.delete(notification));
+  notification.show();
 }
 
 /* ---------- the server form: test and folder dialog ---------- */
@@ -244,7 +272,8 @@ function registerProbeIpc() {
 /* A local tab has nothing to transfer. */
 const noTransfers = () => {
   const none = () => { throw new Error('A local terminal has no server files.'); };
-  return { busy: () => false, stopAll: async () => {}, cancel: none, retry: none, clearFinished: () => {}, addUploads: none, addDownloads: none };
+  return { busy: () => false, stopAll: async () => {}, cancel: none, retry: none, pause: none, resume: none, pauseAll: () => {}, resumeAll: () => {},
+    get: () => null, setConcurrency: () => {}, clearFinished: () => {}, addUploads: none, addDownloads: none };
 };
 
 /* ---------- local terminals ---------- */
@@ -436,7 +465,9 @@ function registerIpc() {
     /* Folders and programs are only ever set by this process. */
     for (const k of ['lastDownloadDir', 'lastLocalDir', 'localDirs', 'editor', 'editorPath', 'lastUpdateCheck', 'skippedVersion', 'lastUpdateDir', 'lastShell', 'networkKeys']) delete rest[k];
     const before = store.settings().updatePrereleases;
+    const atOnce = store.settings().concurrency;
     const settings = store.setSettings(rest);
+    if (settings.concurrency !== atOnce) for (const t of tabs.values()) t.queue.setConcurrency(settings.concurrency);
     if (settings.updatePrereleases !== before) forgetUpdate();
     return settings;
   });
@@ -636,6 +667,19 @@ function registerIpc() {
   listen('transfer:cancel', (id, job) => tab(id).queue.cancel(job));
   listen('transfer:retry', (id, job) => tab(id).queue.retry(job));
   listen('transfer:clear', (id) => tab(id).queue.clearFinished());
+  listen('transfer:pause', (id, job) => tab(id).queue.pause(job));
+  listen('transfer:resume', (id, job) => tab(id).queue.resume(job));
+  listen('transfer:pause-all', (id) => tab(id).queue.pauseAll());
+  listen('transfer:resume-all', (id) => tab(id).queue.resumeAll());
+  /* The folder a download went to. The window names a transfer, never a path; nothing is opened or run. */
+  handle('transfer:reveal', async (id, jobId) => {
+    const job = tab(id).queue.get(jobId);
+    if (!job || job.dir !== 'down' || !job.dst) throw new Error('Invalid argument');
+    for (const target of [job.dst, path.dirname(job.dst)]) {
+      if (await fs.promises.lstat(target).catch(() => null)) return shell.showItemInFolder(target);
+    }
+    throw new Error('The folder is no longer there.');
+  });
 
   listen('prompt:reply', (id, answer) => {
     const p = prompts.get(id);
@@ -1172,11 +1216,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.setAppUserModelId('com.lumiera.dermaga');
-  app.on('second-instance', () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  });
+  app.on('second-instance', showWindow);
   app.whenReady().then(() => {
     mark('ready');
     Menu.setApplicationMenu(null);

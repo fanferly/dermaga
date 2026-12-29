@@ -88,6 +88,11 @@ contextBridge.exposeInMainWorld('dermaga', {
   cancelTransfer: send('transfer:cancel'),
   retryTransfer: send('transfer:retry'),
   clearTransfers: send('transfer:clear'),
+  pauseTransfer: send('transfer:pause'),
+  resumeTransfer: send('transfer:resume'),
+  pauseTransfers: send('transfer:pause-all'),
+  resumeTransfers: send('transfer:resume-all'),
+  revealTransfer: call('transfer:reveal'),
 
   uploadLocal: call('transfer:upload-local'),
   downloadLocal: call('transfer:download-local'),

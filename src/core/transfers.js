@@ -16,8 +16,8 @@ const fsp = fs.promises;
 class Stopped extends Error {}
 
 /* Bytes per second over about the last three seconds. Call it with the bytes done so far. */
-function speedMeter(now = Date.now) {
-  const samples = [[now(), 0]];
+function speedMeter(now = Date.now, start = 0) {
+  const samples = [[now(), start]];
   return (done) => {
     const time = now();
     while (samples.length > 1 && time - samples[1][0] >= SPEED_WINDOW) samples.shift();
@@ -36,7 +36,11 @@ function reason(err, job) {
   return err.message || String(err);
 }
 
-/* Run at most PARALLEL chunk requests at a time until the end of the file. */
+/*
+ * Run at most PARALLEL chunk requests at a time until the end of the file. While job.paused is
+ * set no more are asked for; job.parked() is told when the last one is back, and job.wake()
+ * goes on from there.
+ */
 function pipeline(job, size, moveChunk) {
   return new Promise((resolve, reject) => {
     let offset = 0;
@@ -44,7 +48,13 @@ function pipeline(job, size, moveChunk) {
     let failure = null;
     const pump = () => {
       if (job.stop && !failure) failure = new Stopped();
+      if (job.lost && !failure) failure = new Error('The connection was lost');
       if (inflight === 0 && (failure || offset >= size)) return failure ? reject(failure) : resolve();
+      job.wake = pump;
+      if (job.paused && !failure) {
+        if (inflight === 0) job.parked?.();
+        return undefined;
+      }
       while (!failure && inflight < PARALLEL && offset < size) {
         const position = offset;
         const length = Math.min(CHUNK, size - position);
@@ -99,10 +109,11 @@ class TransferQueue extends EventEmitter {
     this.dirty = new Set();
     this.timer = null;
     this.running = new Set();
+    this.watched = new WeakSet();
   }
 
   busy() {
-    for (const j of this.jobs.values()) if (j.state === 'queued' || j.state === 'active') return true;
+    for (const j of this.jobs.values()) if (j.state === 'queued' || j.state === 'active' || j.state === 'paused') return true;
     return false;
   }
 
@@ -128,7 +139,9 @@ class TransferQueue extends EventEmitter {
   }
 
   _add(fields) {
-    const job = { id: this.nextId++, size: 0, done: 0, state: 'queued', error: '', speed: 0, stop: false, overwrite: false, partPath: null, ...fields };
+    /* slot: it counts against the files at the same time. started: its run has not ended yet. */
+    const job = { id: this.nextId++, size: 0, done: 0, state: 'queued', error: '', speed: 0, stop: false, overwrite: false, partPath: null,
+      paused: false, slot: false, started: false, lost: false, wake: null, ...fields };
     this.jobs.set(job.id, job);
     this._touch(job);
     return job;
@@ -296,10 +309,21 @@ class TransferQueue extends EventEmitter {
       if (this.active >= this.concurrency) break;
       if (job.state !== 'queued') continue;
       this.active++;
+      job.slot = true;
       job.state = 'active';
       this._touch(job);
+      /* One that waited out a pause goes on where it was. */
+      if (job.started) {
+        job.meter = speedMeter(Date.now, job.done);
+        job.wake?.();
+        continue;
+      }
+      job.started = true;
       const run = this._run(job).finally(() => {
-        this.active--;
+        job.started = false;
+        job.wake = null;
+        job.parked = null;
+        this._release(job);
         this.running.delete(run);
         this._pump();
         if (!this.busy()) this.flush();
@@ -308,19 +332,87 @@ class TransferQueue extends EventEmitter {
     }
   }
 
+  _release(job) {
+    if (!job.slot) return;
+    job.slot = false;
+    this.active--;
+  }
+
+  /* How many files run at the same time. */
+  setConcurrency(n) {
+    this.concurrency = n;
+    this._pump();
+  }
+
+  /* A paused file asks for no more blocks, keeps its files open and gives its place to the next. */
+  pause(id) {
+    const job = this.jobs.get(id);
+    if (!job || (job.state !== 'queued' && job.state !== 'active')) return;
+    job.paused = true;
+    job.state = 'paused';
+    job.speed = 0;
+    this._touch(job);
+    job.wake?.();
+  }
+
+  resume(id) {
+    const job = this.jobs.get(id);
+    if (!job || job.state !== 'paused') return;
+    job.paused = false;
+    /* Not yet come to rest: it still has its place. */
+    if (job.slot) {
+      job.state = 'active';
+      job.wake?.();
+    } else job.state = 'queued';
+    this._touch(job);
+    this._pump();
+  }
+
+  pauseAll() {
+    /* The waiting ones first, so that none of them takes a place that is given up. */
+    for (const state of ['queued', 'active']) for (const job of this.jobs.values()) if (job.state === state) this.pause(job.id);
+  }
+
+  resumeAll() {
+    for (const id of [...this.jobs.keys()]) this.resume(id);
+  }
+
+  /* The connection has ended: what waits in a pause fails like everything else. */
+  _lost(sftp) {
+    for (const job of this.jobs.values()) {
+      if (job.sftp !== sftp || !job.started || !job.paused) continue;
+      job.lost = true;
+      job.wake?.();
+    }
+  }
+
+  _watch(sftp) {
+    if (this.watched.has(sftp) || typeof sftp.once !== 'function') return;
+    this.watched.add(sftp);
+    sftp.once('close', () => this._lost(sftp));
+  }
+
   async _run(job) {
-    const meter = speedMeter();
+    job.meter = speedMeter();
     job.done = 0;
     job.speed = 0;
     job.error = '';
     job.touched = false;
+    job.lost = false;
+    job.parked = () => {
+      if (!job.slot) return;
+      this._release(job);
+      this._pump();
+    };
     const progress = (n) => {
       job.done += n;
-      job.speed = meter(job.done);
+      job.speed = job.paused ? 0 : job.meter(job.done);
       this._touch(job);
     };
     try {
       const sftp = await this.getSftp();
+      job.sftp = sftp;
+      this._watch(sftp);
       if (job.stop) throw new Stopped();
       if (job.dir === 'up') await this._upload(sftp, job, progress);
       else await this._download(sftp, job, progress);
@@ -337,6 +429,8 @@ class TransferQueue extends EventEmitter {
         job.error = reason(err, job);
       }
     }
+    job.sftp = null;
+    job.paused = false;
     job.speed = 0;
     this._touch(job);
   }
@@ -390,8 +484,9 @@ class TransferQueue extends EventEmitter {
         part = null;
       }
     } catch (err) {
-      if (handle) await call(sftp, 'close', handle).catch(() => {});
-      if (part) await call(sftp, 'unlink', part).then(() => { job.partPath = null; }, () => {});
+      /* Nothing is asked of a connection that is gone: it might never answer. */
+      if (handle && !job.lost) await call(sftp, 'close', handle).catch(() => {});
+      if (part && !job.lost) await call(sftp, 'unlink', part).then(() => { job.partPath = null; }, () => {});
       throw err;
     } finally {
       await file.close().catch(() => {});
@@ -439,22 +534,36 @@ class TransferQueue extends EventEmitter {
       if (part) await fsp.rm(part, { force: true }).then(() => { job.partPath = null; }, () => {});
       throw err;
     } finally {
-      await call(sftp, 'close', handle).catch(() => {});
+      if (!job.lost) await call(sftp, 'close', handle).catch(() => {});
     }
   }
 
   cancel(id) {
     const job = this.jobs.get(id);
     if (!job) return;
-    if (job.state === 'queued') { job.state = 'cancelled'; this._touch(job); } else if (job.state === 'active') job.stop = true;
+    if (job.state !== 'queued' && job.state !== 'active' && job.state !== 'paused') return;
+    if (job.started) {
+      /* One that is running or paused ends itself and cleans up. */
+      job.stop = true;
+      job.wake?.();
+    } else {
+      job.state = 'cancelled';
+      job.paused = false;
+      this._touch(job);
+    }
   }
 
   retry(id) {
     const job = this.jobs.get(id);
     if (!job || !job.src || !job.dst || !['failed', 'cancelled', 'incomplete'].includes(job.state)) return;
-    Object.assign(job, { state: 'queued', stop: false, error: '', done: 0 });
+    Object.assign(job, { state: 'queued', stop: false, paused: false, error: '', done: 0 });
     this._touch(job);
     this._pump();
+  }
+
+  get(id) {
+    const job = this.jobs.get(id);
+    return job ? this.snapshot(job) : null;
   }
 
   clearFinished() {
