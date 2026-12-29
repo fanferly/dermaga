@@ -167,6 +167,8 @@ test('WSL', { timeout: 180000, skip: LINUX }, async (t) => {
     await shellSays(c, 'echo "U=$(id -un) H=$PWD="', new RegExp(`U=${fake.user} H=${fake.home}=`));
     await shellSays(c, 'echo "P=$PATH="', /P=.*\/mnt\/c\/Program Files \(x86\)\/Example Tool\/bin:.*Microsoft VS Code\/bin.*=\r/);
     await shellSays(c, 'echo "D=$WSL_DISTRO_NAME I=$WSL_INTEROP="', /D=Ubuntu I=\/run\/WSL\/42_interop=/);
+    /* pam_motd has shown the welcome text; scripts in /etc/profile.d must not repeat it. */
+    await shellSays(c, 'echo "M=$MOTD_SHOWN="', /M=pam=/);
     c.session.resize(101, 31);
     await sleep(200);
     await shellSays(c, 'echo "S=$(stty size)="', /S=31 101=/);

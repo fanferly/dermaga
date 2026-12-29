@@ -57,6 +57,9 @@ add_env() {
 add_env PATH "$orig_path"
 add_env WSL_DISTRO_NAME "$WSL_DISTRO_NAME"
 add_env WSL_INTEROP "$WSL_INTEROP"
+# pam_motd shows the welcome text at sign-in, but sshd does not pass on the MOTD_SHOWN
+# it sets, so a script in /etc/profile.d (Ubuntu's show-motd) would show it a second time.
+grep -Eqs '^[[:space:]]*session[[:space:]].*pam_motd\.so' /etc/pam.d/sshd && add_env MOTD_SHOWN pam
 
 root_login=no
 [ "$uid" = 0 ] && root_login=prohibit-password
