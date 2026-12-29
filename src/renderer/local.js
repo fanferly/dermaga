@@ -261,7 +261,7 @@ const Local = (() => {
         if (!names.length) return toast('Select the files or folders to delete first.', 'info');
         const shownNames = names.slice(0, 10);
         const ok = await confirmBox(`Move ${names.length} item${names.length === 1 ? '' : 's'} to the ${bin()}?`,
-          [el('ul', { class: 'names' }, shownNames.map((n) => el('li', { text: n })), names.length > shownNames.length ? el('li', { text: `… and ${names.length - shownNames.length} more` }) : null)],
+          [el('ul', { class: 'names' }, shownNames.map((n) => el('li', { text: Panel.clean(n) })), names.length > shownNames.length ? el('li', { text: `… and ${names.length - shownNames.length} more` }) : null)],
           `Move to ${bin()}`, true);
         return ok ? after(api.trashLocal(dir, names)) : undefined;
       }

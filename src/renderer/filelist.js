@@ -21,6 +21,29 @@ const newListState = (extra) => ({ path: null, entries: [], view: [], selected: 
 const isDirEntry = (e) => e.type === 'dir' || !!e.targetDir;
 
 /*
+ * A long name is cut in the middle, so that its end and extension stay readable: the start
+ * shrinks behind an "…", the last 8 characters and the extension do not. Both parts together
+ * are the name. Letters with their marks and emoji are never split. Names written from
+ * right to left are left whole, as two parts would stand in the wrong order.
+ */
+const TAIL = 8;
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+const segmenter = new Intl.Segmenter();
+function splitName(name) {
+  if (name.length <= 2 * TAIL || RTL.test(name)) return null;
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 && name.length - dot <= 10 ? name.slice(dot) : '';
+  const letters = Array.from(segmenter.segment(name.slice(0, name.length - ext.length)), (g) => g.segment);
+  if (letters.length <= TAIL) return null;
+  return [letters.slice(0, -TAIL).join(''), letters.slice(-TAIL).join('') + ext];
+}
+function nameLabel(name, mark) {
+  const parts = splitName(name);
+  if (!parts) return el('span', { class: 'label', text: name + mark });
+  return el('span', { class: 'label mid' }, el('span', { class: 'head', text: parts[0] }), el('span', { class: 'tail', text: parts[1] + mark }));
+}
+
+/*
  * options: root, list, space, message, count (elements); columns (see columns.js); state();
  * hidden(entry); showHidden(); status() -> {text, error} or null;
  * open(entry); menu(x, y, items); key(event) -> true when handled; showAll();
@@ -72,9 +95,9 @@ function createFileList(o) {
         'aria-selected': String(s.selected.has(e.name)),
         'data-index': String(i),
         draggable: 'true',
-        title: e.name + kind,
+        title: Panel.clean(e.name) + kind,
       },
-      el('span', { class: 'name' }, el('span', { class: 'ficon' }, icon(shape, 14)), el('span', { class: 'label', text: e.name + (e.type === 'link' ? ' ↪' : '') })),
+      el('span', { class: 'name' }, el('span', { class: 'ficon' }, icon(shape, 14)), nameLabel(Panel.clean(e.name), e.type === 'link' ? ' ↪' : '')),
       cells.map((c) => el('span', { class: c.cls, text: c.text(e) })));
       row.style.top = `${i * ROW}px`;
       rows.push(row);

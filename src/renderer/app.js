@@ -373,7 +373,7 @@ App.save = async (patch) => {
       spec = {
         title: 'File already exists',
         wide: true,
-        body: [line(data.name, 'strong'), line(data.path, 'hint'),
+        body: [line(Panel.clean(data.name), 'strong'), line(Panel.clean(data.path), 'hint'),
           data.info ? el('div', { class: 'compare' }, fileFacts('New file', data.info.source), fileFacts('Existing file', data.info.target)) : null,
           el('label', { class: 'check' }, all, el('span', { text: 'Apply to all' }))],
         buttons: [{ label: 'Cancel transfer', value: false }, { label: 'Skip', value: 'skip', primary: true }, { label: 'Overwrite', value: 'overwrite', danger: true }],
@@ -389,7 +389,7 @@ App.save = async (patch) => {
         cancelValue: null,
         body: [
           line(`The folders to ${data.dir === 'up' ? 'upload' : 'download'} hold ${data.count} link${data.count === 1 ? '' : 's'} to files. A link can point to a file outside these folders.`),
-          el('ul', { class: 'names' }, data.examples.map((x) => el('li', { text: `${x.path} → ${x.target}` }))),
+          el('ul', { class: 'names' }, data.examples.map((x) => el('li', { text: Panel.clean(`${x.path} → ${x.target}`) }))),
           rest > 0 ? line(`…and ${rest} more.`, 'hint') : null,
           line('Press Esc to cancel the transfer.', 'hint'),
         ],
@@ -415,7 +415,7 @@ App.save = async (patch) => {
         title: data.deleted ? 'The file is no longer on the server' : 'The file was changed on the server',
         wide: true,
         focus: 'primary',
-        body: [line(data.name, 'strong'), line(data.path, 'hint'),
+        body: [line(Panel.clean(data.name), 'strong'), line(Panel.clean(data.path), 'hint'),
           data.server ? el('div', { class: 'compare' }, fileFacts('Server version now', data.server)) : null,
           line(data.deleted ? 'It was removed or renamed after you opened it.' : 'Someone or something changed it after you opened it. Overwriting replaces those changes.')],
         buttons: [{ label: 'Keep server version', value: 'keep', primary: true }, { label: 'Save as copy', value: 'copy' }, { label: 'Overwrite', value: 'overwrite', danger: true }],
@@ -426,7 +426,7 @@ App.save = async (patch) => {
         title: 'Upload an empty file?',
         wide: true,
         focus: null,
-        body: [line(data.name, 'strong'), line(data.path, 'hint'), line('The saved file is empty, but the file on the server is not.')],
+        body: [line(Panel.clean(data.name), 'strong'), line(Panel.clean(data.path), 'hint'), line('The saved file is empty, but the file on the server is not.')],
         buttons: [{ label: 'Do not upload', value: false }, { label: 'Upload empty file', value: true, danger: true }],
       };
       answer = (v) => v === true;

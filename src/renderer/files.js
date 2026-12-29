@@ -216,14 +216,14 @@ const Files = (() => {
     const lines = [];
     if (result.cancelled) {
       lines.push(el('p', { text: `${verb} was cancelled. ${result.done} of ${result.total} item${result.total === 1 ? ' was' : 's were'} finished.` }));
-      if (result.partial) lines.push(el('p', { text: 'A copy may be incomplete. Check this and delete it if you do not need it:' }), el('p', { class: 'hint', text: result.partial }));
+      if (result.partial) lines.push(el('p', { text: 'A copy may be incomplete. Check this and delete it if you do not need it:' }), el('p', { class: 'hint', text: Panel.clean(result.partial) }));
       if (result.stillRunning) lines.push(el('p', { text: 'The server did not confirm the stop; the command may still be running.' }));
     }
     if (result.failed.length) {
       lines.push(el('p', { text: `${result.failed.length} item${result.failed.length === 1 ? '' : 's'} could not be done:` }),
-        el('ul', { class: 'names' }, result.failed.map((f) => el('li', { text: `${f.name}: ${f.error}` }))));
+        el('ul', { class: 'names' }, result.failed.map((f) => el('li', { text: Panel.clean(`${f.name}: ${f.error}`) }))));
     }
-    if (result.warnings.length) lines.push(el('p', { text: 'The server also reported:' }), el('ul', { class: 'names' }, result.warnings.map((w) => el('li', { text: w }))));
+    if (result.warnings.length) lines.push(el('p', { text: 'The server also reported:' }), el('ul', { class: 'names' }, result.warnings.map((w) => el('li', { text: Panel.clean(w) }))));
     if (!lines.length) return;
     modal({
       title: result.failed.length ? `${verb} finished with problems` : result.cancelled ? `${verb} cancelled` : `${verb} finished`,
@@ -244,7 +244,7 @@ const Files = (() => {
     const t = tab;
     const dir = state(t).path;
     const one = items.length === 1;
-    const dest = await askPath(one ? `Duplicate ${items[0].name}` : `Duplicate ${items.length} items`,
+    const dest = await askPath(one ? `Duplicate ${Panel.clean(items[0].name)}` : `Duplicate ${items.length} items`,
       one ? 'New path on the server' : 'Folder on the server to copy into', one ? copySuggestion(dir, items[0]) : dir, 'Duplicate', one);
     if (dest) await serverOperation(t, dir, 'Duplicate', api.duplicateFiles(t.id, dir, items.map((e) => e.name), dest));
   }
@@ -252,15 +252,15 @@ const Files = (() => {
   async function moveTo(items) {
     const t = tab;
     const dir = state(t).path;
-    const what = items.length === 1 ? items[0].name : `${items.length} items`;
+    const what = items.length === 1 ? Panel.clean(items[0].name) : `${items.length} items`;
     const dest = await askPath(`Move ${what}`, 'Folder on the server to move into', dir, 'Move');
     if (dest) await serverOperation(t, dir, 'Move', api.moveFiles(t.id, dir, items.map((e) => e.name), dest));
   }
 
   /* Dragging onto a folder of this panel. */
   async function moveDropped(t, dir, names, folder) {
-    const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`;
-    const ok = await confirmBox(`Move ${what}?`, [el('p', { text: 'Into the folder:' }), el('p', { class: 'hint', text: folder })], 'Move');
+    const what = names.length === 1 ? `"${Panel.clean(names[0])}"` : `${names.length} items`;
+    const ok = await confirmBox(`Move ${what}?`, [el('p', { text: 'Into the folder:' }), el('p', { class: 'hint', text: Panel.clean(folder) })], 'Move');
     if (ok) await serverOperation(t, dir, 'Move', api.moveFiles(t.id, dir, names, folder));
   }
 
@@ -346,7 +346,7 @@ const Files = (() => {
         const shown = names.slice(0, 10);
         const body = [
           el('p', { text: items.some((e) => e.type === 'dir') ? 'Folders are deleted with everything inside them. This cannot be undone.' : 'This cannot be undone.' }),
-          el('ul', { class: 'names' }, shown.map((n) => el('li', { text: n })), names.length > shown.length ? el('li', { text: `… and ${names.length - shown.length} more` }) : null),
+          el('ul', { class: 'names' }, shown.map((n) => el('li', { text: Panel.clean(n) })), names.length > shown.length ? el('li', { text: `… and ${names.length - shown.length} more` }) : null),
         ];
         const ok = await confirmBox(`Delete ${names.length} item${names.length === 1 ? '' : 's'} from the server?`, body, 'Delete', true);
         return ok ? after(api.deleteFiles(t.id, dir, names)) : undefined;
@@ -382,7 +382,7 @@ const Files = (() => {
       for (const [box, bit] of boxes) box.checked = !!(mode & bit);
     });
     const ok = await modal({
-      title: items.length === 1 ? `Permissions of ${items[0].name}` : `Permissions of ${items.length} items`,
+      title: items.length === 1 ? `Permissions of ${Panel.clean(items[0].name)}` : `Permissions of ${items.length} items`,
       body: [...rows, el('label', {}, el('span', { text: 'Octal value' }), octal)],
       cancelValue: false,
       submit: () => (/^[0-7]{3,4}$/.test(octal.value) ? null : 'Enter 3 or 4 digits from 0 to 7.'),

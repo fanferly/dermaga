@@ -230,7 +230,10 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .file.selected { background: rgba(56,182,224,.22); }
 .filelist:focus .file.cursor { box-shadow: inset 0 0 0 1px var(--spark); }
 .file .name { display: flex; gap: 6px; min-width: 0; align-items: center; }
-.file .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; unicode-bidi: isolate; }
+.file .label.mid { display: flex; }
+.label.mid > .head { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
+.label.mid > .tail { flex: none; }
 .ficon { flex: none; width: 16px; display: flex; justify-content: center; color: var(--muted); }
 .file.selected .ficon { color: var(--ink); }
 .file > span:not(.name) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); unicode-bidi: isolate; }
@@ -370,6 +373,7 @@ dialog.server-form h2 { font-size: 17px; margin-bottom: 16px; }
 pre { background: var(--night); border-radius: 6px; padding: 8px; margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; }
 .server-text { white-space: pre-wrap; }
 .strong { font-weight: 600; }
+.names li { unicode-bidi: isolate; }
 .names { margin: 0; padding-left: 18px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
 .perm-row { display: grid; grid-template-columns: 70px repeat(3, 1fr); align-items: center; }
 .import-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }

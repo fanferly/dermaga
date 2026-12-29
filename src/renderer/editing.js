@@ -62,7 +62,7 @@ const Editing = (() => {
     const box = $('#editing');
     box.hidden = !edits.length;
     $('#editing-list').replaceChildren(...edits.map((e) => el('div', { class: `edit-row ${e.state}`, 'data-id': e.id },
-      el('span', { class: 'label', text: e.name, title: e.remotePath }),
+      el('span', { class: 'label', text: Panel.clean(e.name), title: Panel.clean(e.remotePath) }),
       el('span', { class: 'server', text: e.server }),
       el('span', { class: 'state', title: e.note, text: e.note ? `${label(e)}: ${e.note}` : label(e) }),
       el('span', { class: 'buttons' },
@@ -75,7 +75,7 @@ const Editing = (() => {
     const box = $('#operations');
     box.hidden = !operations.size;
     box.replaceChildren(...[...operations.values()].map((op) => el('div', { class: 'operation' },
-      el('span', { class: 'label', text: `${op.cancelling ? 'Cancelling' : op.label}: ${op.detail}` }),
+      el('span', { class: 'label', text: Panel.clean(`${op.cancelling ? 'Cancelling' : op.label}: ${op.detail}`) }),
       el('span', { class: 'server', text: op.server }),
       el('button', { text: 'Cancel', disabled: op.cancelling, onclick: () => api.cancelOperation(op.id) }))));
   }

@@ -40,7 +40,8 @@ module.exports = async (ctx) => {
     await page().click(`${box} ~ .edit-path`);
     await page().fill(box, dir);
     await page().press(box, 'Enter');
-    await until(async () => (await page().inputValue(box)) === dir, dir);
+    const crumbs = box === '#path' ? '#crumbs' : '#local-crumbs';
+    await until(async () => (await page().inputValue(box)) === dir && (await page().locator(`${crumbs} button`).last().innerText()) === path.basename(dir), dir);
   };
   const names = (selector) => page().locator(selector).evaluateAll((list) => list.map((b) => b.getAttribute('aria-label')));
   const oneRow = async () => {
@@ -256,5 +257,35 @@ module.exports = async (ctx) => {
     assert.ok((await page().locator('#filelist .file .name').first().boundingBox()).width >= 115);
     await page().evaluate(() => { document.querySelector('#panel').style.width = ''; });
     await until(async () => (await heads('#columns')).join() === 'name,size,mtime,mode', 'back');
+  });
+
+  await step('names: cut in the middle, whole in the tooltip, never able to turn the text round', async () => {
+    const long = 'quarterly_report_of_the_northern_region_with_everything_in_it_final.tar.gz';
+    const emoji = `${'holiday pictures '.repeat(4)}👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦.jpg`;
+    const tricky = 'invoice\u202Egpj.exe';
+    const dir = path.join(remote, 'names');
+    fs.mkdirSync(dir);
+    for (const name of [long, emoji.slice(-120), tricky, 'שלום עולם ארוך מאוד מאוד מאוד.txt', 'two  spaces and a long tail  .txt']) fs.writeFileSync(path.join(dir, name), '');
+    server.own(dir);
+    await goto('#path', dir);
+    await page().locator('#filelist .file').first().waitFor();
+    const parts = await page().evaluate(() => [...document.querySelectorAll('#filelist .file')].map((r) => ({
+      title: r.title, text: r.querySelector('.label').textContent,
+      head: r.querySelector('.head')?.textContent, tail: r.querySelector('.tail')?.textContent,
+      cut: r.querySelector('.head') ? r.querySelector('.head').scrollWidth > r.querySelector('.head').clientWidth : null,
+      whole: r.querySelector('.tail') ? r.querySelector('.tail').getBoundingClientRect().right <= r.querySelector('.name').getBoundingClientRect().right + 0.5 : null,
+    })));
+    const of = (start) => parts.find((p) => p.title.startsWith(start));
+    assert.deepStrictEqual([of('quarterly').tail, of('quarterly').head + of('quarterly').tail, of('quarterly').cut, of('quarterly').whole], ['inal.tar.gz', long, true, true]);
+    const family = '👨‍👩‍👧‍👦';
+    const smile = parts.find((p) => p.title.endsWith('.jpg'));
+    assert.strictEqual(smile.tail, `${family.repeat(8)}.jpg`);
+    assert.ok(!smile.head.endsWith('\u200d') && smile.head.endsWith(family));
+    assert.strictEqual(of('invoice').text, 'invoice\ufffdgpj.exe');
+    assert.ok(parts.every((p) => !/[\u202a-\u202e\u2066-\u2069]/.test(p.title + p.text)));
+    assert.strictEqual(of('שלום').head, undefined);
+    assert.strictEqual(of('two  spaces').text, 'two  spaces and a long tail  .txt');
+    await shot('p2-long-names');
+    await goto('#path', remote);
   });
 };
