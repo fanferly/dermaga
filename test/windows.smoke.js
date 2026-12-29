@@ -192,7 +192,7 @@ function fakeEditor(dir) {
       await until(async () => (await width()) > 280, 'the wider sidebar');
       const wide = await width();
       await page.keyboard.press('Control+Shift+B');
-      await until(async () => (await width()) === 40, 'the rail');
+      await until(async () => (await width()) === 52, 'the rail');
       await page.locator('#btn-expand').click();
       await until(async () => (await width()) === wide, 'the sidebar again');
     });
