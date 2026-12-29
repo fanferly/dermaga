@@ -78,6 +78,16 @@ module.exports = async (ctx) => {
     await until(async () => (await page().locator('.term-pane.shown').count()) === 2, 'split');
     await fits(['.term-pane.shown', '.pane-head', '#tabbar button:not(#tabs button)']);
     await shot('x04-split-min');
+    await page().keyboard.press('Control+Shift+F');
+    await page().fill('#find-input', 'root');
+    const over = await page().evaluate(() => {
+      const bar = document.querySelector('#findbar').getBoundingClientRect();
+      const pane = Tabs.current().pane.getBoundingClientRect();
+      return bar.left >= pane.left - 1 && bar.right <= pane.right + 1 ? '' : JSON.stringify([bar.toJSON(), pane.toJSON()]);
+    });
+    assert.strictEqual(over, '', 'find stays over its pane');
+    await shot('x04-find-min');
+    await page().keyboard.press('Escape');
   });
 
   await step('extreme: 260 transfers and 100 messages, and less motion', async () => {

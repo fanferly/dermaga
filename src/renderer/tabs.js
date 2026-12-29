@@ -781,7 +781,9 @@ const Tabs = (() => {
     const pane = tab.pane.getBoundingClientRect();
     const center = $('#center').getBoundingClientRect();
     bar.style.top = `${pane.top - center.top + 6}px`;
-    bar.style.right = `${center.right - pane.right + 20}px`;
+    /* It stays over its pane, also a narrow one. */
+    bar.style.right = `${center.right - pane.right + Math.min(20, Math.max(4, pane.width - 340))}px`;
+    bar.style.maxWidth = `${pane.width - 8}px`;
   }
   function showCount({ resultIndex, resultCount }) {
     if ($('#findbar').hidden) return;
