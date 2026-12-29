@@ -43,7 +43,7 @@ const Sidebar = (() => {
     if (chosenGroup && !folder(chosenGroup)) chosenGroup = null;
     render();
     Tabs.renderEmpty();
-    Tabs.renderRail();
+    Tabs.render();
     Files.renderHead();
   }
 

@@ -152,31 +152,53 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .hint { color: var(--muted); margin: 4px 0; }
 #tree .hint { padding: 0 12px; }
 
-#center { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-#tabbar { display: flex; align-items: stretch; background: var(--surface); border-bottom: 1px solid var(--line); height: 36px; flex: none; }
-#tabs { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
-#btn-new { align-self: center; margin: 0 4px; }
-.tab { display: flex; align-items: center; gap: 6px; width: 180px; padding: 0 4px 0 10px; border-right: 1px solid var(--line); border-top: 2px solid transparent; color: var(--muted); cursor: pointer; flex: 0 1 180px; min-width: 96px; }
-.tab.active { background: var(--night); color: var(--ink); border-top-color: var(--spark); }
-.tab .label { flex: 1; }
-.tab button.icon { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; }
-.tab .state { font-size: 11px; width: 10px; text-align: center; }
+#center { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; container-type: inline-size; }
+#tabbar { display: flex; align-items: stretch; background: var(--surface); border-bottom: 1px solid var(--line); height: 38px; flex: none; min-width: 0; }
+#tabwrap { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
+#tabs { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
+#tabwrap::before, #tabwrap::after { content: ""; position: absolute; z-index: 2; top: 0; bottom: 0; width: 18px; pointer-events: none; opacity: 0; }
+#tabwrap::before { left: 0; background: linear-gradient(to right, rgba(0,0,0,.8), transparent); }
+#tabwrap::after { right: 0; background: linear-gradient(to left, rgba(0,0,0,.8), transparent); }
+#tabwrap.more-left::before, #tabwrap.more-right::after { opacity: 1; }
+#btn-new { align-self: center; margin-left: 6px; }
+#btn-tabs { align-self: center; margin-left: 4px; color: #9AA0AB; font-variant-numeric: tabular-nums; }
+.tab { position: relative; display: flex; align-items: center; gap: 7px; flex: 0 1 196px; min-width: 120px; padding: 3px 3px 0 12px; border-right: 1px solid var(--line); color: #B4B9C3; cursor: pointer; white-space: nowrap; }
+/* The line on top is the colour of the group. */
+.tab::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--group, transparent); opacity: .55; }
+.tab.active { background: var(--night); color: var(--ink); }
+.tab.active::before { opacity: 1; }
+.tab.dragging { opacity: .6; }
+.tab .name { display: flex; flex: 1; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; }
+.tab .label { flex: 0 1 auto; min-width: 2ch; unicode-bidi: isolate; }
+.tab .sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #9AA0AB; font-size: 12px; unicode-bidi: isolate; }
+.tab button.icon { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: #9AA0AB; }
+.tab .state { flex: none; font-size: 11px; width: 10px; text-align: center; }
 .tab.connected .state { color: #5fd38a; }
 .tab.error .state { color: var(--rose); font-weight: 700; }
-.tab-tools { display: flex; align-items: center; gap: 4px; padding: 0 6px; flex: none; margin-left: auto; }
-#findbar { position: absolute; z-index: 5; top: 42px; right: 20px; display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
-#findbar input { width: 220px; }
+.tab .activity { flex: none; display: flex; }
+.tab .activity[data-kind=output] { width: 6px; height: 6px; border-radius: 50%; background: var(--spark); }
+.tab .activity[data-kind=bell] { color: #E8D05A; }
+.tab-tools { display: flex; align-items: center; gap: 4px; padding: 0 8px; flex: none; margin-left: auto; }
+@container (max-width: 540px) { #btn-smaller, #btn-larger { display: none !important; } .tab-tools { padding-inline: 4px; } }
+.menu input.menu-search { display: block; margin: 2px 0 4px; }
+#findbar { position: absolute; z-index: 5; top: 46px; right: 20px; display: flex; align-items: center; gap: 4px; background: #22252c; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+#findbar:not([hidden]) { animation: pop-in 120ms ease-out; }
+#findbar input { width: 180px; height: 28px; }
 #findbar input.missing { border-color: var(--rose); }
+#find-count { min-width: 66px; text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #terminals { flex: 1; min-height: 0; position: relative; }
 .term-pane { position: absolute; inset: 0; display: none; flex-direction: column; }
 .term-pane.active { display: flex; }
 .term-host { flex: 1; min-height: 0; margin: 6px 0 2px 8px; overflow: hidden; }
 .term-host .xterm { height: 100%; }
 .term-host .xterm .xterm-viewport { background-color: var(--night) !important; }
-.term-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; background: var(--surface); border-top: 1px solid var(--line); user-select: text; }
+.term-status { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; background: var(--surface); border-top: 1px solid var(--line); user-select: text; }
 .term-status.error { border-top-color: var(--rose); }
 .term-status.error span { color: #ff8fab; }
-#empty { position: absolute; inset: 36px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+/* It moves to the top where the last lines of output would be under it. */
+.term-status.top { top: 0; bottom: auto; border-top: 0; border-bottom: 1px solid var(--line); }
+.term-status.top.error { border-bottom-color: var(--rose); }
+#empty { position: absolute; inset: 38px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
 #empty h1 { font-size: 18px; margin: 0 0 4px; }
 #empty p { color: var(--muted); margin: 0 0 16px; }
 .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

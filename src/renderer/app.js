@@ -12,7 +12,7 @@ App.save = async (patch) => {
   const openPrompts = new Map();
 
   const NARROW = 1100;
-  const TABBAR = 36;
+  const TABBAR = 38;
   const PANELS_MIN = 330;
   const PANELS_MIN_STACKED = 250;
   const TERM_MIN = 90;
@@ -32,6 +32,7 @@ App.save = async (patch) => {
   App.localMode = () => !!(App.settings.panelOpen && App.settings.localOpen) && !App.localTab();
   App.showsLocal = () => App.localMode() || (App.localTab() && !!App.settings.panelOpen);
   App.relayout = () => applyLayout();
+  App.status = () => {};
 
   function applyLayout() {
     const s = App.settings;
@@ -145,6 +146,7 @@ App.save = async (patch) => {
     applyLayout();
   }
 
+  App.textSize = (step) => fontSize(step);
   function fontSize(step) {
     const size = Math.min(28, Math.max(9, App.settings.fontSize + step));
     App.save({ fontSize: size });
@@ -477,6 +479,8 @@ App.save = async (patch) => {
       return;
     }
     const run = e.code === 'Tab' ? () => Tabs.cycle(e.shiftKey ? -1 : 1) : e.shiftKey && {
+      PageUp: () => Tabs.shift(-1),
+      PageDown: () => Tabs.shift(1),
       KeyT: () => Tabs.openLocal(),
       KeyW: () => { const t = Tabs.current(); if (t) Tabs.close(t.id); },
       KeyF: Tabs.openFind,
@@ -627,6 +631,8 @@ App.save = async (patch) => {
     App.info = await api.info();
     App.settings = App.info.settings;
     for (const button of document.querySelectorAll('[data-icon]')) button.prepend(icon(button.dataset.icon));
+    /* The count stands before its arrow. */
+    $('#btn-tabs').append($('#btn-tabs .icon-svg'));
     document.title = BRAND.name;
     $('#brand-name').textContent = BRAND.name;
     applyLayout();
@@ -635,6 +641,7 @@ App.save = async (patch) => {
     listsReady = true;
     App.syncTransfer();
     Transfers.init();
+    Tabs.init();
     splitters();
     addEventListener('resize', applyLayout);
     /* The bars at the bottom change the height that is left. */

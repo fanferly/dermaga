@@ -88,7 +88,8 @@ const Tabs = (() => {
       scrollback: 10000,
       cursorBlink: true,
       theme: THEME,
-      allowProposedApi: false,
+      /* Find marks its matches with decorations, which xterm still calls a proposed API. */
+      allowProposedApi: true,
       /* Links sent by the server are never opened. */
       linkHandler: { activate: () => {} },
     });
@@ -102,15 +103,21 @@ const Tabs = (() => {
     const bar = el('div', { class: 'term-status', hidden: true }, message, reconnect);
     const pane = el('div', { class: 'term-pane', 'data-tab': tabId }, host, bar);
     $('#terminals').append(pane);
-    const tab = { id: tabId, serverId, shell, title, term, fit, search, pane, host, bar, message, reconnect, status: 'connecting', note: '', files: null };
+    const tab = { id: tabId, serverId, shell, title, term, fit, search, pane, host, bar, message, reconnect, status: 'connecting', note: '', files: null, activity: '', cwd: undefined };
+    tab.node = tabNode(tab);
     tabs.set(tabId, tab);
     order.push(tabId);
     term.open(host);
 
     term.onData((d) => {
       api.input(tabId, d);
-      if (d.includes('\r')) (tab.shell ? Local : Files).terminalEnter(tab);
+      if (!d.includes('\r')) return;
+      (tab.shell ? Local : Files).terminalEnter(tab);
+      /* The folder that tells this tab from another of the same name may have changed. */
+      if (tab.sub !== '') learnFolder(tab, true);
     });
+    term.onBell(() => notice(tab, 'bell'));
+    search.onDidChangeResults((result) => { if (tabId === active) showCount(result); });
     term.onBinary((d) => api.inputBinary(tabId, d));
     const sendSize = throttled(RESIZE_EVERY, () => api.resize(tabId, term.cols, term.rows));
     term.onResize(sendSize);
@@ -135,9 +142,13 @@ const Tabs = (() => {
   }
 
   function activate(id) {
+    const changed = active !== id;
     active = id;
+    const now = current();
+    if (now) now.activity = '';
     for (const t of tabs.values()) t.pane.classList.toggle('active', t.id === id);
     renderTabs();
+    if (changed) reveal();
     renderEmpty();
     const tab = current();
     /* A local tab has its own arrangement of panels. */
@@ -146,6 +157,7 @@ const Tabs = (() => {
     closeFind();
     Files.show(tab?.shell ? null : tab);
     Local.show(tab);
+    App.status();
   }
 
   const statusOf = (t) => {
@@ -153,25 +165,273 @@ const Tabs = (() => {
     return [glyph, t.shell ? { Connecting: 'Starting', Connected: 'Running', Disconnected: 'Ended', Error: 'Error' }[label] : label];
   };
 
+  /* ---------- the tab bar ---------- */
+  /* Whether the tab is on screen: what is seen is not news. */
+  const onScreen = (t) => t.id === active;
+
+  function notice(tab, kind) {
+    if (onScreen(tab) || tab.activity === kind || tab.activity === 'bell') return;
+    tab.activity = kind;
+    renderTab(tab);
+  }
+
+  /* Each tab keeps one element for as long as it lives. */
+  function tabNode(tab) {
+    const close_ = el('button', { type: 'button', class: 'icon', tabindex: '-1', title: 'Close tab (Ctrl+Shift+W)', 'aria-label': 'Close tab', onclick: () => close(tab.id) }, icon('x', 14));
+    const node = el('div', { class: 'tab', role: 'tab', tabindex: '-1', 'data-id': tab.id },
+      el('span', { class: 'state', role: 'img' }),
+      el('span', { class: 'activity', role: 'img', hidden: true }),
+      el('span', { class: 'name' }, el('span', { class: 'label' }), el('span', { class: 'sub' })),
+      close_);
+    node.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      e.preventDefault();
+      activate(tab.id);
+      dragTab(tab.id, e);
+    });
+    node.addEventListener('mousedown', (e) => { if (e.button !== 2) e.preventDefault(); });
+    node.addEventListener('auxclick', (e) => { if (e.button === 1) close(tab.id); });
+    node.addEventListener('contextmenu', (e) => { e.preventDefault(); tabMenu(tab.id, e.clientX, e.clientY); });
+    node.addEventListener('keydown', (e) => tabKey(tab.id, e));
+    return node;
+  }
+
+  function tabKey(id, e) {
+    if (e.target !== tabs.get(id)?.node || e.ctrlKey || e.altKey || e.metaKey) return;
+    const at = order.indexOf(id);
+    const go = (i) => { const next = tabs.get(order[(i + order.length) % order.length]).node; next.tabIndex = 0; e.target.tabIndex = -1; next.focus(); next.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+    const handlers = {
+      ArrowLeft: () => go(at - 1),
+      ArrowRight: () => go(at + 1),
+      Home: () => go(0),
+      End: () => go(order.length - 1),
+      Enter: () => activate(id),
+      ' ': () => activate(id),
+      Delete: () => close(id),
+      ContextMenu: () => menuAt(id),
+      F10: e.shiftKey ? () => menuAt(id) : null,
+    };
+    if (!handlers[e.key]) return;
+    e.preventDefault();
+    handlers[e.key]();
+  }
+
+  function menuAt(id) {
+    const box = tabs.get(id).node.getBoundingClientRect();
+    tabMenu(id, box.left + 8, box.bottom);
+    $('#menu button:not(:disabled)')?.focus();
+  }
+
+  function tabMenu(id, x, y) {
+    const tab = tabs.get(id);
+    if (!tab) return;
+    popupMenu(x, y, [
+      { label: 'Duplicate tab', run: () => duplicate(id) },
+      { label: tab.shell ? 'Restart' : 'Reconnect', disabled: tab.status !== 'closed' && tab.status !== 'error', run: () => { activate(id); doReconnect(id); } },
+      ...extraTabItems(id),
+      null,
+      { label: 'Close', key: id === active ? 'Ctrl+Shift+W' : '', run: () => close(id) },
+      { label: 'Close others', disabled: order.length < 2, run: () => closeOthers(id) },
+    ]);
+  }
+  const extraTabItems = () => [];
+
+  async function duplicate(id) {
+    const source = tabs.get(id);
+    if (!source) return;
+    const before = new Set(order);
+    const done = source.shell ? openLocal(source.shell.id) : open(source.serverId);
+    await done;
+    const added = order.find((x) => !before.has(x));
+    if (added && tabs.has(id)) move(added, order.indexOf(id) + 1);
+  }
+
+  async function closeOthers(id) {
+    activate(id);
+    for (const other of order.filter((x) => x !== id)) {
+      await close(other);
+      /* "Cancel" in the question about one tab stops there. */
+      if (tabs.has(other)) return;
+    }
+  }
+
+  /* Puts a tab at a place in the row. */
+  function move(id, to) {
+    const from = order.indexOf(id);
+    to = Math.max(0, Math.min(order.length - 1, to));
+    if (from < 0 || from === to) return;
+    order.splice(from, 1);
+    order.splice(to, 0, id);
+    renderTabs();
+  }
+  function shift(step) {
+    if (!active) return;
+    move(active, order.indexOf(active) + step);
+    reveal();
+  }
+
+  /* A tab follows the pointer along the row; Esc puts it back. */
+  function dragTab(id, press) {
+    const from = order.indexOf(id);
+    let dragging = false;
+    const onMove = (e) => {
+      if (!dragging && Math.abs(e.clientX - press.clientX) < 5) return;
+      dragging = true;
+      tabs.get(id)?.node.classList.add('dragging');
+      const strip = $('#tabs');
+      const box = strip.getBoundingClientRect();
+      if (e.clientX < box.left + 24) strip.scrollLeft -= 24;
+      else if (e.clientX > box.right - 24) strip.scrollLeft += 24;
+      /* Past the middle of a neighbour, the two change places. */
+      const others = order.filter((x) => x !== id).map((x) => tabs.get(x).node.getBoundingClientRect());
+      move(id, others.filter((r) => e.clientX > r.left + r.width / 2).length);
+    };
+    const done = (e) => {
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', done);
+      removeEventListener('pointercancel', done);
+      removeEventListener('keydown', escape, true);
+      tabs.get(id)?.node.classList.remove('dragging');
+      if (dragging) reveal();
+      if (e.type === 'pointercancel') move(id, from);
+    };
+    const escape = (e) => {
+      if (e.key !== 'Escape' || !dragging) return;
+      e.preventDefault();
+      e.stopPropagation();
+      move(id, from);
+      done(e);
+    };
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', done);
+    addEventListener('pointercancel', done);
+    addEventListener('keydown', escape, true);
+  }
+
+  /*
+   * What tells tabs of the same name apart: the folder of each terminal when those are known
+   * and differ, else user@host when those differ, else a number.
+   */
+  function subtitles() {
+    const out = new Map(order.map((id) => [id, '']));
+    const named = new Map();
+    for (const id of order) named.set(tabs.get(id).title, [...(named.get(tabs.get(id).title) || []), id]);
+    for (const same of named.values()) {
+      if (same.length < 2) continue;
+      const list = same.map((id) => tabs.get(id));
+      const differ = (values) => values.every(Boolean) && new Set(values).size === values.length;
+      const folders = list.map((t) => (t.cwd ? Panel.clean(t.cwd) : ''));
+      const addresses = list.map((t) => (t.serverId ? Sidebar.address(t.serverId) : ''));
+      const numbers = list.map((t, i) => String(i + 1));
+      const chosen = differ(folders) ? folders : differ(addresses) ? addresses : numbers;
+      same.forEach((id, i) => out.set(id, chosen[i]));
+      for (const t of list) if (t.cwd === undefined) learnFolder(t);
+    }
+    return out;
+  }
+
+  /* Asked only for tabs that share a name. Enter gives the command a moment first. */
+  function learnFolder(tab, again) {
+    if (tab.status !== 'connected' || (tab.folderTimer && !again)) return;
+    clearTimeout(tab.folderTimer);
+    tab.folderTimer = setTimeout(async () => {
+      const result = await api.terminalCwd(tab.id).catch(() => null);
+      tab.folderTimer = null;
+      if (!tabs.has(tab.id)) return;
+      const path = result?.supported ? result.path : null;
+      if (path === tab.cwd || (!path && !result?.supported && tab.cwd !== undefined)) return;
+      tab.cwd = path || null;
+      renderTabs();
+    }, 600);
+  }
+
+  function renderTab(t, position) {
+    const [glyph, label] = statusOf(t);
+    const node = t.node;
+    const selected = t.id === active;
+    for (const name of Object.keys(STATUS)) node.classList.toggle(name, t.status === name);
+    node.classList.toggle('active', selected);
+    node.setAttribute('aria-selected', String(selected));
+    node.tabIndex = selected ? 0 : -1;
+    const group = t.serverId && App.settings.tabColors !== false ? Sidebar.groupOf(t.serverId) : null;
+    if (group?.color) node.dataset.color = group.color;
+    else delete node.dataset.color;
+    const sub = position ?? t.sub ?? '';
+    t.sub = sub;
+    node.title = `${t.title} (${label})${sub ? `\n${sub}` : ''}${group ? `\nGroup: ${Panel.clean(group.name)}` : ''}`;
+    const state = node.querySelector('.state');
+    if (state.textContent !== glyph) state.textContent = glyph;
+    state.setAttribute('aria-label', label);
+    const mark = node.querySelector('.activity');
+    mark.hidden = !t.activity;
+    if (mark.dataset.kind !== t.activity) {
+      mark.dataset.kind = t.activity;
+      mark.replaceChildren(...(t.activity === 'bell' ? [icon('bell', 13)] : []));
+      mark.setAttribute('aria-label', t.activity === 'bell' ? 'Bell in this terminal' : t.activity ? 'New output' : '');
+      mark.title = mark.getAttribute('aria-label');
+    }
+    node.querySelector('.label').textContent = t.title;
+    node.querySelector('.sub').textContent = sub;
+  }
+
   function renderTabs() {
-    $('#tabs').replaceChildren(...order.map((id) => {
+    const strip = $('#tabs');
+    const subs = subtitles();
+    order.forEach((id, i) => {
       const t = tabs.get(id);
-      const [glyph, label] = statusOf(t);
-      return el('div', {
-        class: `tab ${t.status}${id === active ? ' active' : ''}`,
-        role: 'tab',
-        'aria-selected': String(id === active),
-        title: `${t.title} (${label})`,
-        onmousedown: (e) => { if (e.button === 0 && !e.target.closest('button')) { e.preventDefault(); activate(id); } },
-        onauxclick: (e) => { if (e.button === 1) close(id); },
-      },
-      el('span', { class: 'state', 'aria-label': label, text: glyph }),
-      el('span', { class: 'label', text: t.title }),
-      el('button', { class: 'icon', title: 'Close tab (Ctrl+Shift+W)', 'aria-label': 'Close tab', text: '✕', onclick: () => close(id) }));
-    }));
-    $('#tabs .tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      renderTab(t, subs.get(id));
+      if (strip.children[i] !== t.node) strip.insertBefore(t.node, strip.children[i] || null);
+    });
+    const count = $('#btn-tabs');
+    count.hidden = !order.length;
+    $('.tool-label', count).textContent = String(order.length);
+    count.setAttribute('aria-label', `All tabs, ${order.length} open`);
+    shade();
     renderRail();
     Sidebar.markConnected();
+  }
+
+  /* The edge says when there are more tabs beyond it. */
+  function shade() {
+    const strip = $('#tabs');
+    const wrap = $('#tabwrap');
+    wrap.classList.toggle('more-left', strip.scrollLeft > 1);
+    wrap.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+  }
+  function reveal() {
+    current()?.node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    shade();
+  }
+
+  /* All tabs, with a box to search them. */
+  function listMenu(anchor) {
+    const box = anchor.getBoundingClientRect();
+    const input = el('input', { type: 'text', class: 'menu-search', placeholder: 'Search tabs', 'aria-label': 'Search tabs', spellcheck: 'false' });
+    const items = order.map((id) => {
+      const t = tabs.get(id);
+      return { label: t.sub ? `${t.title}  ${t.sub}` : t.title, checked: id === active, run: () => activate(id) };
+    });
+    /* In a narrow window the two text buttons are not in the bar. */
+    const size = $('#btn-larger').getClientRects().length ? [] : [null, { label: 'Smaller terminal text', run: () => App.textSize(-1) }, { label: 'Larger terminal text', run: () => App.textSize(1) }];
+    popupMenu(box.left, box.bottom + 4, [{ node: input }, ...items, ...size], { from: anchor });
+    const shown = () => [...$('#menu').querySelectorAll('[role^=menuitem]')];
+    input.addEventListener('input', () => {
+      const wanted = input.value.trim().toLowerCase();
+      for (const b of shown()) b.hidden = !b.textContent.toLowerCase().includes(wanted);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); shown().find((b) => !b.hidden)?.click(); }
+    });
+    input.focus();
+  }
+
+  function init() {
+    const strip = $('#tabs');
+    strip.addEventListener('scroll', shade);
+    strip.addEventListener('wheel', (e) => { if (!e.deltaX) strip.scrollLeft += e.deltaY; }, { passive: true });
+    new ResizeObserver(() => { reveal(); }).observe(strip);
+    $('#btn-tabs').addEventListener('click', (e) => listMenu(e.currentTarget));
+    $('#find-input').addEventListener('input', () => find(false, true));
   }
 
   /* What the collapsed sidebar still says: which servers are connected. */
@@ -215,6 +475,7 @@ const Tabs = (() => {
   function setStatus(id, status, note) {
     const tab = tabs.get(id);
     if (!tab) return;
+    if (status === 'connected' && tab.status !== 'connected') tab.cwd = undefined;
     tab.status = status;
     tab.note = note;
     const ended = status === 'closed' || status === 'error';
@@ -223,6 +484,8 @@ const Tabs = (() => {
     tab.bar.hidden = !ended && !working;
     tab.reconnect.hidden = !ended;
     tab.bar.classList.toggle('error', status === 'error');
+    const buffer = tab.term.buffer.active;
+    tab.bar.classList.toggle('top', buffer.cursorY > tab.term.rows - 4);
     tab.message.textContent = `${status === 'error' ? '⚠' : working ? '◌' : '○'} ${note || (tab.shell ? 'Process ended' : 'Disconnected')}`;
     renderTabs();
     refit(tab);
@@ -233,7 +496,9 @@ const Tabs = (() => {
 
   function data(id, bytes) {
     const tab = tabs.get(id);
-    if (tab) tab.term.write(bytes, () => api.ack(id, bytes.length));
+    if (!tab) return;
+    notice(tab, 'output');
+    tab.term.write(bytes, () => api.ack(id, bytes.length));
   }
 
   function doReconnect(id) {
@@ -275,8 +540,10 @@ const Tabs = (() => {
     const index = order.indexOf(id);
     order.splice(index, 1);
     tabs.delete(id);
+    clearTimeout(tab.folderTimer);
     tab.term.dispose();
     tab.pane.remove();
+    tab.node.remove();
     Transfers.drop(id);
     if (active === id) activate(order[Math.min(index, order.length - 1)] || null);
     else renderTabs();
@@ -316,30 +583,64 @@ const Tabs = (() => {
     if (tab?.term.hasSelection()) api.writeClipboard(tab.term.getSelection());
   }
 
+  /* The colours of matches: all of them, and the one that is shown. */
+  const MATCHES = { matchBackground: '#5E4428', matchOverviewRuler: '#F2A65A', activeMatchBackground: '#9A6428', activeMatchColorOverviewRuler: '#F2A65A' };
+
   function openFind() {
     if (!current()) return;
     App.expandTerminal();
-    $('#findbar').hidden = false;
+    const bar = $('#findbar');
+    const was = !bar.hidden;
+    bar.hidden = false;
+    if (!was) { $('#find-count').textContent = ''; $('#find-input').classList.remove('missing'); }
+    placeFind();
     $('#find-input').focus();
     $('#find-input').select();
+    if (!was && $('#find-input').value) find(false, true);
   }
   function closeFind() {
     if ($('#findbar').hidden) return;
+    /* A picture fades out; the bar itself is gone at once and takes no more keys. */
+    ghost($('#findbar'), 80);
     $('#findbar').hidden = true;
-    current()?.search.clearDecorations();
+    for (const t of tabs.values()) t.search.clearDecorations();
     current()?.term.focus();
   }
-  function find(back) {
+  /* Find stands in the corner of the terminal it searches. */
+  function placeFind() {
+    const bar = $('#findbar');
+    const tab = current();
+    if (bar.hidden || !tab) return;
+    const pane = tab.pane.getBoundingClientRect();
+    const center = $('#center').getBoundingClientRect();
+    bar.style.top = `${pane.top - center.top + 6}px`;
+    bar.style.right = `${center.right - pane.right + 20}px`;
+  }
+  function showCount({ resultIndex, resultCount }) {
+    if ($('#findbar').hidden) return;
+    const text = $('#find-input').value;
+    $('#find-count').textContent = !text ? '' : !resultCount ? 'No results' : resultIndex < 0 ? `${resultCount} found` : `${resultIndex + 1} of ${resultCount}`;
+    $('#find-input').classList.toggle('missing', !!text && !resultCount);
+  }
+  function find(back, typing = false) {
     const tab = current();
     const text = $('#find-input').value;
-    if (!tab || !text) return;
-    const found = back ? tab.search.findPrevious(text) : tab.search.findNext(text);
+    if (!tab) return;
+    if (!text) {
+      tab.search.clearDecorations();
+      tab.term.clearSelection();
+      showCount({ resultIndex: -1, resultCount: 0 });
+      return;
+    }
+    const options = { decorations: MATCHES, incremental: typing };
+    const found = back ? tab.search.findPrevious(text, options) : tab.search.findNext(text, options);
     $('#find-input').classList.toggle('missing', !found);
+    if (!found) $('#find-count').textContent = 'No results';
   }
 
   function setFontSize(size) {
     for (const t of tabs.values()) { t.term.options.fontSize = size; refit(t); }
   }
 
-  return { open, openLocal, renderRail, activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
+  return { open, openLocal, renderRail, render: renderTabs, init, shift, move, placeFind, activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
 })();

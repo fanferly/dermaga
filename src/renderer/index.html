@@ -39,8 +39,9 @@
     <div class="splitter" data-side="left" role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabindex="0"></div>
     <main id="center">
       <div id="tabbar">
-        <div id="tabs" role="tablist"></div>
+        <div id="tabwrap"><div id="tabs" role="tablist" aria-label="Terminals"></div></div>
         <button id="btn-new" class="tool" data-icon="plus" aria-label="New terminal" aria-haspopup="menu" title="New terminal or server (Ctrl+Shift+T opens the last used terminal)"></button>
+        <button id="btn-tabs" class="tool labelled quiet" aria-haspopup="menu" title="All tabs (Ctrl+Shift+PageUp and PageDown move the current one)" data-icon="chevron-down" hidden><span class="tool-label"></span></button>
         <div class="tab-tools">
           <button id="btn-smaller" class="tool" data-icon="a-arrow-down" aria-label="Smaller terminal text" title="Smaller terminal text"></button>
           <button id="btn-larger" class="tool" data-icon="a-arrow-up" aria-label="Larger terminal text" title="Larger terminal text"></button>
@@ -49,10 +50,11 @@
         </div>
       </div>
       <div id="findbar" hidden>
-        <input id="find-input" type="text" placeholder="Find in terminal" aria-label="Find in terminal">
-        <button id="find-prev" class="icon" title="Previous (Shift+Enter)">↑</button>
-        <button id="find-next" class="icon" title="Next (Enter)">↓</button>
-        <button id="find-close" class="icon" title="Close (Esc)">✕</button>
+        <input id="find-input" type="text" placeholder="Find in terminal" aria-label="Find in terminal" spellcheck="false">
+        <span id="find-count" role="status"></span>
+        <button id="find-prev" class="tool quiet" data-icon="arrow-up" aria-label="Previous" title="Previous (Shift+Enter)"></button>
+        <button id="find-next" class="tool quiet" data-icon="arrow-down" aria-label="Next" title="Next (Enter)"></button>
+        <button id="find-close" class="tool quiet" data-icon="x" aria-label="Close find" title="Close (Esc)"></button>
       </div>
       <div id="terminals"></div>
       <div id="empty"></div>

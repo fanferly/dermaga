@@ -27,7 +27,7 @@ function el(tag, props = {}, ...children) {
  */
 const ghost = (() => {
   let sheet = null;
-  return (node) => {
+  return (node, duration = 90) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const box = node.getBoundingClientRect();
     if (!box.width) return;
@@ -50,7 +50,7 @@ const ghost = (() => {
     shadow.append(copy);
     document.body.append(host);
     const gone = () => host.remove();
-    host.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(4px)' }], { duration: 90, fill: 'forwards' }).finished.then(gone, gone);
+    host.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(4px)' }], { duration, fill: 'forwards' }).finished.then(gone, gone);
   };
 })();
 
@@ -275,7 +275,7 @@ async function askText(title, label, value = '', okLabel = 'OK') {
 const menus = (() => {
   let open = null;
 
-  const entries = (box) => [...box.querySelectorAll('[role^=menuitem]')].filter((n) => !n.disabled);
+  const entries = (box) => [...box.querySelectorAll('[role^=menuitem]')].filter((n) => !n.disabled && !n.hidden);
 
   function closeSub() {
     if (!open?.sub) return;
@@ -381,6 +381,8 @@ const menus = (() => {
       Tab: close,
     };
     if (!handlers[e.key]) return;
+    /* In a search box these keys move the caret. */
+    if (document.activeElement?.tagName === 'INPUT' && ['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     e.preventDefault();
     e.stopPropagation();
     handlers[e.key]();
