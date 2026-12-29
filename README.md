@@ -8,8 +8,9 @@ Local terminals, SSH terminals and an SFTP file manager in one window, for Windo
 
 - Terminals on this computer in tabs: PowerShell 7, Windows PowerShell, Command Prompt and every WSL distribution; on Linux your login shell. No server, port or password needed.
 - Saved servers in folders, with search. Import from PuTTY and MTPuTTY, showing what each entry brings along; export and import connection files.
-- Terminal tabs with find, copy and paste, and Reconnect.
-- File panel for the server, optionally beside a panel for this PC. Upload, download, drag between the panels, a transfer queue, permissions, Duplicate and Move to.
+- Terminal tabs with find, copy and paste, and Reconnect. Reorder, duplicate or search them; two can be shown side by side or stacked.
+- File panel for the server, optionally beside a panel for this PC. Upload, download, drag between the panels, permissions, Duplicate and Move to.
+- A strip at the bottom shows transfers, edited files and messages. Its panel pauses, resumes, retries and cancels transfers; a notification can tell you when a long one ends.
 - Edit server files in your own editor; each save is uploaded. Files on this PC open in the same editor.
 - The file panel can follow the folder of the terminal.
 - WSL distributions work as connections, with no password and no open port.
@@ -39,7 +40,7 @@ The files are not code-signed, so SmartScreen may show a warning the first time.
 
 ## Local terminals
 
-Press **+** beside the tabs to pick a shell, or Ctrl+Shift+T for the one used last. **Pin This PC to the sidebar** in the same menu keeps a row for it among the servers. A local tab shows the files of this PC where a server tab shows the files of the server.
+Press **+** beside the tabs to pick a shell, or Ctrl+Shift+T for the one used last (or the one chosen in Settings). **Pin This PC to the sidebar** in the same menu keeps a row for it among the servers. A local tab shows the files of this PC where a server tab shows the files of the server.
 
 - Terminals run with your normal rights, never elevated, and your shell profiles are not changed.
 - Environment variables starting with `ELECTRON_`, `NODE_`, `npm_` or `DERMAGA_` are not handed to terminals.
@@ -69,11 +70,11 @@ Passwords can be saved only when a keyring (GNOME Keyring or KWallet) is running
 
 The installed app looks for a newer version a few seconds after its window appears, at most once a day. It asks `https://api.github.com/repos/fanferly/lumiera-releases/releases` for the list of releases. No data about you, your servers or your files is sent; GitHub sees an ordinary request from your network address, as for any web page, and applies its own privacy statement.
 
-All releases so far are pre-releases. About has **Include pre-releases**, on by default; with it off, only full releases are offered.
+All releases so far are pre-releases. Settings > Updates has **Include pre-releases**, on by default; with it off, only full releases are offered.
 
-To switch it off, open About and untick **Check for updates automatically**. **Check for updates** there asks at any time. A copy run from source does not check by itself.
+To switch it off, open Settings > Updates and untick **Check for updates automatically**. **Check now** there asks at any time. A copy run from source does not check by itself.
 
-When there is a newer version, a bar offers **What's new**, **Update**, **Later** and **Skip this version**:
+When there is a newer version, **Update available** in the strip at the bottom offers **What's new**, **Update**, **Later** and **Skip this version**:
 
 - Installed copy: Update downloads the installer from that release, checks its size and its SHA-256 against `SHA256SUMS.txt`, asks before closing open sessions, then installs and starts the app again. Downloads go over HTTPS to GitHub only.
 - Portable copy and Linux: the button opens the release page in your browser.
@@ -88,9 +89,14 @@ The checksum catches a damaged or swapped download, but it comes from the same r
 | Ctrl+Shift+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |
 | Ctrl+Shift+F | Find in the terminal |
+| Ctrl+Shift+PageUp, Ctrl+Shift+PageDown | Move the tab left or right |
+| Ctrl+Shift+D | Split the terminal (menu) |
+| Ctrl+Shift+O | Go to the other pane |
+| Ctrl+, | Settings |
 | Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste in the terminal |
 | Ctrl+Shift+B | Collapse or expand the server list |
 | Ctrl+Shift+E | Show or hide the file panel |
+| Arrows, Home, End, Enter, Del, Shift+F10 | Choose, open, close and menu of a tab (on the tab bar) |
 | Enter, Backspace | Open; up one folder (file lists) |
 | F2, F4, F5, Del | Rename, edit, refresh, delete (file lists) |
 | Shift+F5, Shift+F6 | Duplicate, move on the server |
@@ -102,7 +108,7 @@ A bar between two areas can be dragged, moved with the arrow keys once it has th
 - Saving a password or key passphrase is optional. Saved ones are encrypted with Electron `safeStorage` (Windows DPAPI tied to your Windows account, or the key in your Linux keyring) and kept in `secrets.json` in the data folder. If encryption is not available, nothing is saved; there is no plain text fallback.
 - A saved password is only used by the main process to sign in. It is never sent back to the window.
 - Other programs running under your Windows account can use DPAPI too. Saved passwords are only as safe as that account.
-- A new server's host key is shown with its SHA256 fingerprint and must be trusted by you. If a known server's key changes, the connection is refused; you have to remove the saved key yourself before connecting again.
+- A new server's host key is shown with its SHA256 fingerprint and must be trusted by you. If a known server's key changes, the connection is refused; you have to remove the saved key yourself (Settings > Security) before connecting again.
 - Importing from PuTTY or MTPuTTY never imports passwords.
 - The import preview shows each entry's sign-in method, key file, legacy algorithms and start folder. Key files and legacy settings from a file are only taken over when you tick the box for it (it is ticked for your own PuTTY sessions). A key file on a network path is never imported.
 - On Windows, before a key file on a network path is opened the app asks, because Windows may send your sign-in to that computer. The answer is remembered for that exact path.
@@ -114,9 +120,9 @@ Data is kept in `%APPDATA%\Dermaga\` on Windows and `~/.config/Dermaga/` on Linu
 
 ## Known limits
 
-- No split terminal, SSH agent, jump host or port forwarding.
+- Two terminal panes at most. No SSH agent, jump host or port forwarding.
 - Updates are offered, not installed on their own; a portable copy has to be replaced by hand.
-- Starting can take long on some computers for reasons outside the app, such as virus scanning. About > Startup times shows where the time went.
+- Starting can take long on some computers for reasons outside the app, such as virus scanning. Settings > About > Startup times shows where the time went.
 - `.ppk` keys work only in PPK version 2 format (RSA or DSS). Convert others in PuTTYgen with Conversions > Export OpenSSH key.
 - Older servers may need the "legacy algorithms" option of the connection.
 - Following the terminal folder of a server needs Linux on the server and does not work inside `screen` or `tmux`.
