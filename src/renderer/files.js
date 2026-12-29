@@ -496,6 +496,7 @@ const Files = (() => {
       panel.classList.remove('dropping');
       for (const row of panel.querySelectorAll('.file.drop')) row.classList.remove('drop');
     };
+    document.addEventListener('dragend', clear);
     const isFileDrag = (e) => e.dataTransfer?.types.includes('Files');
     const internal = (e) => (e.dataTransfer?.types.includes(Drag.type) ? Drag.data : null);
     panel.addEventListener('dragover', (e) => {
@@ -516,11 +517,14 @@ const Files = (() => {
         panel.classList.add('dropping');
       }
       e.dataTransfer.dropEffect = effect;
+      const to = effect === 'none' ? null : folderAt(e)?.path || tab.files.path;
+      Panel.dragHint(to && (effect === 'move' ? 'Move' : 'Copy'), to, e);
     });
-    panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) clear(); });
+    panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) { clear(); Panel.dragHint(null); } });
     panel.addEventListener('drop', (e) => {
       e.preventDefault();
       clear();
+      Panel.dragHint(null);
       if (!ready()) return;
       const data = internal(e);
       const folder = data && folderAt(e);

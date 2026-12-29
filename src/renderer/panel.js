@@ -128,5 +128,31 @@ const Panel = (() => {
     return { edit, close, setEnabled: (on) => { button.disabled = !on; if (!on) close(); } };
   }
 
-  return { clean, head, fit, fitAll, overflow, crumbs, pathRow };
+  /* The picture that follows the pointer: the name, or how many things are being dragged. */
+  function dragImage(transfer, items) {
+    const image = el('div', { class: 'drag-image', text: items.length === 1 ? clean(items[0].name) : `${items.length} items` });
+    document.body.append(image);
+    transfer.setDragImage(image, -12, -8);
+    /* The picture is taken before the next task. */
+    setTimeout(() => image.remove());
+  }
+
+  /* Beside the pointer over a place that takes the drop: whether it copies or moves, and where. */
+  function dragHint(verb, folder, event) {
+    let hint = $('#file-drag-label');
+    if (!verb) return hint?.remove();
+    if (!hint) {
+      hint = el('div', { id: 'file-drag-label', 'aria-hidden': 'true' });
+      document.body.append(hint);
+    }
+    const name = clean(folder.replace(/(.)[\\/]+$/, '$1').split(/[\\/]/).pop() || folder);
+    const text = `${verb} to ${name}`;
+    if (hint.textContent !== text) hint.textContent = text;
+    const box = hint.getBoundingClientRect();
+    hint.style.left = `${Math.max(4, Math.min(event.clientX + 16, innerWidth - box.width - 4))}px`;
+    hint.style.top = `${Math.max(4, Math.min(event.clientY + 18, innerHeight - box.height - 4))}px`;
+    return undefined;
+  }
+
+  return { dragImage, dragHint, clean, head, fit, fitAll, overflow, crumbs, pathRow };
 })();

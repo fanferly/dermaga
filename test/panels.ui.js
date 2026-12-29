@@ -288,4 +288,62 @@ module.exports = async (ctx) => {
     await shot('p2-long-names');
     await goto('#path', remote);
   });
+
+  await step('dragging files: a picture with the count, and the target says copy or move', async () => {
+    await remoteRow('server.js').click();
+    await remoteRow('deploy.sh').click({ modifiers: ['Control'] });
+    const seen = await page().evaluate(() => {
+      const out = {};
+      const data = new DataTransfer();
+      data.setDragImage = (node) => { out.image = node.textContent; };
+      const rows = (list) => [...document.querySelectorAll(`${list} .file`)];
+      const row = (list, name) => rows(list).find((r) => r.querySelector('.label').textContent === name);
+      const fire = (node, type) => {
+        const box = node.getBoundingClientRect();
+        node.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true, clientX: box.left + 30, clientY: box.top + 5 }));
+      };
+      const hint = () => document.querySelector('#file-drag-label')?.textContent || '';
+      fire(row('#filelist', 'server.js'), 'dragstart');
+      fire(row('#filelist', 'config'), 'dragover');
+      out.folder = hint();
+      fire(row('#filelist', 'deploy.sh'), 'dragover');
+      out.onFile = hint();
+      fire(row('#locallist', 'assets'), 'dragover');
+      out.other = hint();
+      fire(row('#filelist', 'server.js'), 'dragend');
+      out.after = hint();
+      fire(row('#locallist', 'server.js'), 'dragstart');
+      out.one = out.image;
+      fire(row('#filelist', 'config'), 'dragover');
+      out.up = hint();
+      fire(row('#locallist', 'server.js'), 'dragend');
+      return out;
+    });
+    assert.deepStrictEqual(seen, { image: 'server.js', folder: 'Move to config', onFile: '', other: 'Copy to pc-panels', after: '', one: 'server.js', up: 'Copy to config' });
+    await remoteRow('server.js').click();
+    await remoteRow('deploy.sh').click({ modifiers: ['Control'] });
+    const count = await page().evaluate(() => {
+      const data = new DataTransfer();
+      let text = '';
+      data.setDragImage = (node) => { text = node.textContent; };
+      const row = document.querySelector('#filelist .file.selected');
+      row.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true, cancelable: true }));
+      row.dispatchEvent(new DragEvent('dragend', { dataTransfer: data, bubbles: true }));
+      return text;
+    });
+    assert.strictEqual(count, '2 items');
+    /* A real drag, shown while the button is held. */
+    const from = await remoteRow('server.js').locator('.label').boundingBox();
+    const to = await localRow('assets').boundingBox();
+    await page().mouse.move(from.x + 5, from.y + 5);
+    await page().mouse.down();
+    await page().mouse.move(to.x + 40, to.y + 80, { steps: 6 });
+    await page().mouse.move(to.x + 60, to.y + 90, { steps: 2 });
+    await sleep(200);
+    await shot('p2-drag-label');
+    await page().keyboard.press('Escape');
+    await page().mouse.up();
+    await sleep(200);
+    assert.strictEqual(await page().locator('#file-drag-label').count(), 0);
+  });
 };

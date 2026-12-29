@@ -355,16 +355,19 @@ const Local = (() => {
     });
     row = Panel.pathRow({ row: $('#local-pathrow'), list: $('#locallist') });
     new ResizeObserver(() => Panel.fit($('#localpanel .panel-tools'))).observe($('#localpanel .panel-tools'));
+    document.addEventListener('dragend', () => panel.classList.remove('dropping'));
     panel.addEventListener('dragover', (e) => {
       const data = e.dataTransfer?.types.includes(Drag.type) ? Drag.data : null;
       const ok = data?.side === 'remote' && !tab?.shell && state().loaded;
       e.preventDefault();
       e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
       panel.classList.toggle('dropping', !!ok);
+      Panel.dragHint(ok && 'Copy', state().path, e);
     });
-    panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) panel.classList.remove('dropping'); });
+    panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) { panel.classList.remove('dropping'); Panel.dragHint(null); } });
     panel.addEventListener('drop', (e) => {
       e.preventDefault();
+      Panel.dragHint(null);
       panel.classList.remove('dropping');
       const data = e.dataTransfer?.types.includes(Drag.type) ? Drag.data : null;
       if (data?.side !== 'remote' || data.tabId !== tab?.id || !state().loaded) return;

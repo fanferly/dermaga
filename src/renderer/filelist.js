@@ -330,9 +330,11 @@ function createFileList(o) {
     e.dataTransfer.clearData();
     e.dataTransfer.setData(Drag.type, '1');
     e.dataTransfer.effectAllowed = 'copyMove';
+    Panel.dragImage(e.dataTransfer, selection());
     return undefined;
   });
-  o.list.addEventListener('dragend', () => { Drag.data = null; });
+  /* Also when Esc gave the drag up. */
+  o.list.addEventListener('dragend', () => { Drag.data = null; Panel.dragHint(null); });
   o.list.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const s = o.state();
