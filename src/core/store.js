@@ -52,6 +52,10 @@ function text(v, max, label, required) {
   return v;
 }
 
+/* The colours a group can have; the window holds what they look like. */
+const COLORS = ['orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+const cleanColor = (v) => (COLORS.includes(v) ? v : '');
+
 /* A distribution name goes to wsl.exe as one argument; it must never look like an option. */
 const isDistroName = (v) => typeof v === 'string' && v.length <= 100 && /^[\p{L}\p{N}_](?:[\p{L}\p{N} ._()+-]*[\p{L}\p{N}._()+-])?$/u.test(v);
 /* Also used as a pattern by sshd (AllowUsers), so no wildcards. */
@@ -69,6 +73,8 @@ function cleanWsl(input) {
     folderId: typeof input.folderId === 'string' && input.folderId ? input.folderId : null,
     username,
     startDir: text(input.startDir, 2000, 'Start folder'),
+    /* Only written when on, so records without it stay as they were. */
+    ...(input.startInTerminal === true ? { startInTerminal: true } : {}),
     note: text(input.note, 2000, 'Note'),
   };
 }
@@ -96,6 +102,7 @@ function cleanServer(input) {
     auth,
     keyPath,
     startDir: text(input.startDir, 2000, 'Start folder'),
+    ...(input.startInTerminal === true ? { startInTerminal: true } : {}),
     legacyAlgorithms: input.legacyAlgorithms === true,
     note: text(input.note, 2000, 'Note'),
   };
@@ -116,13 +123,33 @@ function createStore(dir, notify) {
   const save = () => writeJson(serversFile, data);
   const folderExists = (id) => data.folders.some((f) => f.id === id);
   const getServer = (id) => data.servers.find((s) => s.id === id);
-  /* Finds or creates the folder at a path of names; returns its id. */
-  const folderAt = (names) => {
+  const getFolder = (id) => data.folders.find((f) => f.id === id);
+  /* Where an entry is, with a parent that no longer exists counted as none. */
+  const parentOf = (item, key) => (item[key] && folderExists(item[key]) ? item[key] : null);
+  /* Is `id` the folder `ancestor` or somewhere inside it? */
+  const inside = (id, ancestor) => {
+    const seen = new Set();
+    for (let f = getFolder(id); f && !seen.has(f.id); f = getFolder(f.parentId)) {
+      if (f.id === ancestor) return true;
+      seen.add(f.id);
+    }
+    return false;
+  };
+  /*
+   * Finds or creates the folder at a path of names; returns its id. colors maps the JSON of a
+   * path to a colour, which only a folder made here gets.
+   */
+  const folderAt = (names, colors = new Map()) => {
     let parentId = null;
-    for (const name of names) {
+    for (const [i, name] of names.entries()) {
       const label = String(name).trim().slice(0, 100) || 'Folder';
       let f = data.folders.find((x) => x.name === label && (x.parentId || null) === parentId);
-      if (!f) { f = { id: newId(), name: label, parentId }; data.folders.push(f); }
+      if (!f) {
+        f = { id: newId(), name: label, parentId };
+        const color = cleanColor(colors.get(JSON.stringify(names.slice(0, i + 1))));
+        if (color) f.color = color;
+        data.folders.push(f);
+      }
       parentId = f.id;
     }
     return parentId;
@@ -137,6 +164,7 @@ function createStore(dir, notify) {
       let server = input.id ? getServer(input.id) : null;
       if (input.id && !server) throw new Error('Server not found');
       if (server && server.kind !== clean.kind) throw new Error('The connection type cannot be changed');
+      if (server) delete server.startInTerminal;
       if (server) Object.assign(server, clean);
       else { server = { id: newId(), ...clean }; data.servers.push(server); }
       save();
@@ -146,16 +174,30 @@ function createStore(dir, notify) {
       data.servers = data.servers.filter((s) => s.id !== id);
       save();
     },
-    saveFolder({ id, name, parentId }) {
-      const clean = text(name, 100, 'Folder name', true);
+    removeServers(ids) {
+      const gone = new Set(ids);
+      data.servers = data.servers.filter((s) => !gone.has(s.id));
+      save();
+    },
+    setFavorite(id, on) {
+      const s = getServer(id);
+      if (!s) throw new Error('Server not found');
+      if (on === true) s.favorite = true;
+      else delete s.favorite;
+      save();
+    },
+    /* A group. On an existing one, only what is given changes. */
+    saveFolder({ id, name, parentId, color }) {
       if (id) {
-        const f = data.folders.find((x) => x.id === id);
-        if (!f) throw new Error('Folder not found');
-        f.name = clean;
+        const f = getFolder(id);
+        if (!f) throw new Error('Group not found');
+        if (name !== undefined) f.name = text(name, 100, 'Group name', true);
+        if (color !== undefined) f.color = cleanColor(color);
         save();
         return { ...f };
       }
-      const f = { id: newId(), name: clean, parentId: parentId && folderExists(parentId) ? parentId : null };
+      const f = { id: newId(), name: text(name, 100, 'Group name', true), parentId: parentId && folderExists(parentId) ? parentId : null };
+      if (cleanColor(color)) f.color = color;
       data.folders.push(f);
       save();
       return { ...f };
@@ -170,18 +212,72 @@ function createStore(dir, notify) {
       for (const s of data.servers) if (s.folderId === id) s.folderId = parent;
       save();
     },
-    ensureFolder(names) {
-      const id = folderAt(names);
+    /*
+     * Moves servers and groups into a group, or out of all groups (parentId null). Nothing
+     * moves unless everything can. Returns what is needed to put it back.
+     */
+    moveItems({ servers = [], folders = [] }, parentId = null) {
+      if (parentId !== null && !folderExists(parentId)) throw new Error('Group not found');
+      const groups = [...new Set(folders)].map(getFolder);
+      const items = [...new Set(servers)].map(getServer);
+      if (groups.some((f) => !f) || items.some((s) => !s)) throw new Error('Something to move is no longer there');
+      if (groups.some((f) => parentId !== null && inside(parentId, f.id))) throw new Error('A group cannot be moved into itself');
+      /* What is inside a moved group goes along with it. */
+      const carried = (id) => !!id && groups.some((f) => inside(id, f.id));
+      const undo = { parentId, servers: [], folders: [] };
+      for (const f of groups) {
+        const from = parentOf(f, 'parentId');
+        if (from === parentId || carried(from)) continue;
+        undo.folders.push({ id: f.id, from });
+      }
+      for (const s of items) {
+        const from = parentOf(s, 'folderId');
+        if (from === parentId || carried(from)) continue;
+        undo.servers.push({ id: s.id, from });
+      }
+      for (const { id } of undo.folders) getFolder(id).parentId = parentId;
+      for (const { id } of undo.servers) getServer(id).folderId = parentId;
+      save();
+      return undo;
+    },
+    /*
+     * Puts back what moveItems moved. Whatever was deleted or moved again since, or had its
+     * old group deleted, stays where it is. Returns how many entries went back.
+     */
+    undoMove(undo) {
+      let count = 0;
+      const back = (item, key, from) => {
+        if (!item || parentOf(item, key) !== undo.parentId || (from !== null && !folderExists(from))) return false;
+        item[key] = from;
+        count++;
+        return true;
+      };
+      /* One group may only fit after another is back, and none may end up inside itself. */
+      let waiting = undo.folders;
+      for (let moved = true; moved;) {
+        moved = false;
+        waiting = waiting.filter(({ id, from }) => {
+          if (from !== null && inside(from, id)) return true;
+          if (back(getFolder(id), 'parentId', from)) moved = true;
+          return false;
+        });
+      }
+      for (const { id, from } of undo.servers) back(getServer(id), 'folderId', from);
+      save();
+      return count;
+    },
+    ensureFolder(names, colors) {
+      const id = folderAt(names, colors);
       save();
       return id;
     },
     /* items: [{folderPath:[names], ...server fields}] */
-    importServers(items, onAdded) {
+    importServers(items, onAdded, colors) {
       const added = [];
       for (const item of items) {
         let clean;
         try { clean = cleanServer(item); } catch { continue; }
-        const server = { id: newId(), ...clean, folderId: folderAt(item.folderPath || []) };
+        const server = { id: newId(), ...clean, folderId: folderAt(item.folderPath || [], colors) };
         data.servers.push(server);
         added.push(server.id);
       }
@@ -218,4 +314,4 @@ function createStore(dir, notify) {
   };
 }
 
-module.exports = { EDITOR_CHOICES, readJson, writeJson, createStore, cleanServer, isObject, newId, isDistroName, isWslUser };
+module.exports = { COLORS, cleanColor, EDITOR_CHOICES, readJson, writeJson, createStore, cleanServer, isObject, newId, isDistroName, isWslUser };

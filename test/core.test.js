@@ -936,3 +936,4 @@ require('./wsl.core');
 require('./updates.core');
 require('./terminal.core');
 require('./safety.core');
+require('./groups.core');

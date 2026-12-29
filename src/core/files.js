@@ -64,6 +64,8 @@ async function list(sftp, dir) {
 }
 
 async function resolveDir(sftp, path) {
+  /* "~" and "~/x" stand for the home folder; SFTP itself does not know them. */
+  if (path === '~' || path?.startsWith('~/')) path = posix.join(await call(sftp, 'realpath', '.'), path.slice(2));
   /* An absolute path is kept as written, so a linked folder keeps its own name. */
   const real = path && path.startsWith('/') ? posix.normalize(path).replace(/(.)\/+$/, '$1') : await call(sftp, 'realpath', path || '.');
   const st = await call(sftp, 'stat', real);

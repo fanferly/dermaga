@@ -71,4 +71,18 @@ function cdCommand(path) {
   return `cd ${quote(path)}\r`;
 }
 
-module.exports = { posix, safeLocalName, insideDir, isEntryName, joinRemote, cdCommand, quote, commandPath, isNetworkPath, networkHost };
+/*
+ * The command that takes a new shell to a start folder. "~" stays outside the quotes, so
+ * that the shell reads it; a relative folder is looked up from where the shell starts.
+ */
+function startCdCommand(path) {
+  if (path === '~') return 'cd ~\r';
+  if (typeof path === 'string' && path.startsWith('~/')) {
+    const rest = path.slice(2).replace(/^\/+/, '');
+    return rest ? `cd ~/${cdCommand(rest).slice(3)}` : 'cd ~\r';
+  }
+  const command = cdCommand(path);
+  return path.startsWith('-') ? `cd -- ${command.slice(3)}` : command;
+}
+
+module.exports = { startCdCommand, posix, safeLocalName, insideDir, isEntryName, joinRemote, cdCommand, quote, commandPath, isNetworkPath, networkHost };

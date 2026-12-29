@@ -10,13 +10,18 @@ const constants = require('ssh2/lib/protocol/constants.js');
 const { fingerprint, keyType } = require('./hostkeys');
 const { CWD_COMMAND, parseCwd, unknown, unsupported } = require('./cwd');
 const { HIGH_WATER, LOW_WATER } = require('./flow');
-const { isNetworkPath, networkHost } = require('./paths');
+const { isNetworkPath, networkHost, startCdCommand } = require('./paths');
 
 const CONNECT_TIMEOUT = 20000;
 const CWD_TIMEOUT = 3000;
 const CWD_MAX_OUTPUT = 16 * 1024;
 const EXEC_MAX_OUTPUT = 16 * 1024;
 const CANCEL_WAIT = 3000;
+/* The "cd" for the start folder waits until the shell has been quiet this long, but not for ever. */
+const START_QUIET = 300;
+const START_LATEST = 3000;
+/* What the terminal answers by itself, which is not the user typing. */
+const TERMINAL_REPLY = /^(?:\x1b(?:\[[?>]?[\d;]*[cRn]|\[[IO]|\]\d+;[^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\))+$/;
 /* Limits on the sign-in questions of a server, per connection. */
 const MAX_PROMPTS = 10;
 const MAX_ROUNDS = 10;
@@ -52,7 +57,7 @@ function algorithms(server, known) {
 function describeError(err, server) {
   const msg = String(err && err.message || err);
   if (/no matching|handshake failed/i.test(msg) && !server.legacyAlgorithms && server.kind !== 'wsl') {
-    return `${msg}. This may be an old server: try enabling "Legacy algorithms" in its settings.`;
+    return `${msg}. This may be an old server: try "Allow old, weaker encryption" in its settings.`;
   }
   const codes = {
     ECONNREFUSED: 'Connection refused',
@@ -104,38 +109,58 @@ class Session extends EventEmitter {
   async connect() {
     if (this.status === 'connecting' || this.status === 'connected') return;
     const generation = ++this.generation;
-    const alive = () => { if (generation !== this.generation) throw new Cancelled(); };
     this.setStatus('connecting');
     try {
-      if (this.server.kind === 'wsl') {
-        await this._connectWsl(generation, alive);
-        await this._openShell(generation);
-        return;
-      }
-      const creds = await this._credentials();
-      alive();
-      for (;;) {
-        try {
-          await this._attempt(creds, generation);
-          break;
-        } catch (err) {
-          alive();
-          if (!err.authFailed || creds.key) throw err;
-          const answer = await this.prompt('password', this._who({ failed: true, canRemember: this._canRemember() }));
-          alive();
-          if (!answer) throw new Cancelled('Authentication failed');
-          creds.password = answer.value;
-          creds.remember = answer.remember ? 'password' : null;
-        }
-      }
-      alive();
-      if (creds.remember === 'password') this.secrets.set(this.server.id, 'password', creds.password);
-      if (creds.remember === 'passphrase') this.secrets.set(this.server.id, 'passphrase', creds.passphrase);
+      await this._signIn(generation);
       await this._openShell(generation);
     } catch (err) {
       if (generation !== this.generation) return;
       this._drop();
       this.setStatus(err.cancelled ? 'closed' : 'error', describeError(err, this.server));
+    }
+  }
+
+  async _signIn(generation) {
+    const alive = () => { if (generation !== this.generation) throw new Cancelled(); };
+    if (this.server.kind === 'wsl') return this._connectWsl(generation, alive);
+    const creds = await this._credentials();
+    alive();
+    for (;;) {
+      try {
+        await this._attempt(creds, generation);
+        break;
+      } catch (err) {
+        alive();
+        if (!err.authFailed || creds.key) throw err;
+        /* A test of the form says that the given password is wrong rather than asking again. */
+        if (this.askAgain === false) throw err;
+        const answer = await this.prompt('password', this._who({ failed: true, canRemember: this._canRemember() }));
+        alive();
+        if (!answer) throw new Cancelled('Authentication failed');
+        creds.password = answer.value;
+        creds.remember = answer.remember ? 'password' : null;
+      }
+    }
+    alive();
+    if (creds.remember === 'password') this.secrets.set(this.server.id, 'password', creds.password);
+    if (creds.remember === 'passphrase') this.secrets.set(this.server.id, 'passphrase', creds.passphrase);
+    return undefined;
+  }
+
+  /*
+   * Signs in without a shell, for a test or for looking around: sftp() then works. Rejects
+   * with what would be shown under the terminal; close() ends it at any time.
+   */
+  async signIn() {
+    const generation = ++this.generation;
+    this.status = 'connecting';
+    try {
+      await this._signIn(generation);
+      if (generation !== this.generation) throw new Cancelled();
+      this.status = 'connected';
+    } catch (err) {
+      if (generation === this.generation) this.close();
+      throw Object.assign(new Error(describeError(err, this.server)), { cancelled: !!err.cancelled });
     }
   }
 
@@ -365,6 +390,7 @@ class Session extends EventEmitter {
       const name = family.includes('arch') ? 'openssh' : 'openssh-server';
       throw new Error(`openssh-server is not installed in "${distro}". Install the package "${name}" with the distribution's package manager, then press Reconnect.`);
     }
+    if (this.noInstall) throw new Error(`openssh-server is not installed in "${distro}". Connect to it once to install it.`);
     const agreed = await this.prompt('wsl-install', this._who({}));
     alive();
     if (agreed !== true) throw new Cancelled(`openssh-server is not installed in "${distro}". Nothing was changed.`);
@@ -458,9 +484,39 @@ class Session extends EventEmitter {
         stream.on('exit', (code, signal) => { exitNote = signal ? `Session ended (${signal})` : `Session ended (exit ${code})`; });
         stream.on('close', () => { if (this.stream === stream) this._ended(exitNote); });
         this.setStatus('connected');
+        this._startFolder(stream);
         return resolve();
       });
     });
+  }
+
+  /* Types the "cd" for the start folder into a new shell, unless the user got there first. */
+  _startFolder(stream) {
+    const { startInTerminal, startDir } = this.server;
+    this._typed = false;
+    if (!startInTerminal || !startDir) return;
+    let command;
+    try {
+      command = startCdCommand(startDir);
+    } catch (e) {
+      this._say(`The terminal did not go to the start folder: ${e.message}\n`);
+      return;
+    }
+    let quiet = null;
+    const send = () => {
+      done();
+      if (this.stream === stream && !this._typed) stream.write(command);
+    };
+    const heard = () => { clearTimeout(quiet); quiet = setTimeout(send, START_QUIET); };
+    const latest = setTimeout(send, START_LATEST);
+    const done = () => {
+      clearTimeout(quiet);
+      clearTimeout(latest);
+      stream.removeListener('data', heard);
+      stream.removeListener('close', done);
+    };
+    stream.on('data', heard);
+    stream.on('close', done);
   }
 
   _ended(message) {
@@ -498,7 +554,10 @@ class Session extends EventEmitter {
   }
 
   write(data) {
-    if (this.stream && this.status === 'connected') this.stream.write(data);
+    if (this.stream && this.status === 'connected') {
+      if (!this._typed && !TERMINAL_REPLY.test(String(data))) this._typed = true;
+      this.stream.write(data);
+    }
   }
 
   resize(cols, rows) {

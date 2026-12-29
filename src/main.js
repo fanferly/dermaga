@@ -10,7 +10,7 @@ const path = require('path');
 /* Keeps the compiled form of the program's scripts for the next start. */
 try { require('module').enableCompileCache(path.join(app.getPath('userData'), 'compile-cache')); } catch { /* only slower */ }
 const { execFile, spawn } = require('child_process');
-const { createStore, newId, isObject, EDITOR_CHOICES } = require('./core/store');
+const { createStore, cleanServer, newId, isObject, EDITOR_CHOICES } = require('./core/store');
 const { createSecrets } = require('./core/secrets');
 const { createHostKeys } = require('./core/hostkeys');
 const updates = require('./core/updates');
@@ -48,8 +48,14 @@ let processTree = null;
 let recovered = Promise.resolve(0);
 const operations = new Map();
 let nextOperation = 1;
+/* What recent moves in the server list changed, so that each can be undone. */
+const moves = new Map();
+/* The connections of the server form: one test, and one folder dialog. */
+let testing = null;
+let browsing = null;
 /* The SSH library is large, so it is loaded after the window is on screen. */
 const sessions = () => require('./core/session');
+const probes = () => require('./core/probe');
 
 const createdAt = process.getCreationTime?.();
 const marks = { process: createdAt && createdAt <= STARTED ? createdAt : null, main: STARTED };
@@ -72,6 +78,10 @@ function obj(v) {
 function names(v) {
   if (!Array.isArray(v) || !v.length || v.length > 20000 || !v.every(isEntryName)) throw new Error('Invalid file name');
   return v;
+}
+function ids(v) {
+  if (!Array.isArray(v) || v.length > 20000) throw new Error('Invalid argument');
+  return v.map((x) => str(x, 64));
 }
 function remoteDir(v) {
   if (!str(v).startsWith('/')) throw new Error('Invalid folder');
@@ -107,7 +117,8 @@ function prompt(tabId, kind, data) {
     if (!win || win.isDestroyed()) return resolve(null);
     const id = nextPrompt++;
     prompts.set(id, { resolve, tabId, kind });
-    return send('prompt:show', { id, tabId, kind, data });
+    /* A question for the server form belongs to no tab. */
+    return send('prompt:show', { id, tabId: tabs.has(tabId) ? tabId : null, kind, data });
   });
 }
 function cancelPrompts(tabId, kinds) {
@@ -137,6 +148,94 @@ function openTab(serverId) {
   queue.on('update', (jobs) => send('transfer:update', id, jobs));
   addTab({ id, serverId: server.id, session, queue });
   return { tabId: id, server };
+}
+
+/* ---------- the server form: test and folder dialog ---------- */
+/* The connection the form describes. Only what cleanServer lets through is used. */
+function formSession(key, input, secret) {
+  const server = cleanServer(obj(input));
+  const stored = input.id ? store.getServer(str(input.id, 64)) : null;
+  if (stored && (stored.kind || 'ssh') !== (server.kind || 'ssh')) throw new Error('The connection type cannot be changed');
+  const extra = secret ? obj(secret) : {};
+  const given = { forgetPassword: extra.forgetPassword === true, forgetPassphrase: extra.forgetPassphrase === true };
+  for (const k of ['password', 'passphrase']) if (extra[k] !== undefined) given[k] = str(extra[k]);
+  return probes().probeSession({ server, given, stored, hostkeys, secrets, wsl, networkKeys, prompt: (kind, data) => prompt(key, kind, data) });
+}
+
+/* A tab that is already signed in to the account the form describes. */
+function tabFor(input) {
+  const server = cleanServer(obj(input));
+  const id = input.id ? str(input.id, 64) : '';
+  return [...tabs.values()].find((t) => !t.local && t.serverId === id && t.session.status === 'connected' &&
+    probes().sameAccount(server, t.session.server) &&
+    server.auth === t.session.server.auth && server.keyPath === t.session.server.keyPath);
+}
+
+function closeBrowse() {
+  if (!browsing) return;
+  const { key, session } = browsing;
+  browsing = null;
+  cancelPrompts(key);
+  session?.close();
+}
+
+function stopTest() {
+  if (!testing) return;
+  cancelPrompts(testing.key);
+  testing.cancel?.();
+}
+
+function registerProbeIpc() {
+  handle('server:test', async (requestId, input, secret) => {
+    const key = `test:${str(requestId, 64)}`;
+    if (testing) throw new Error('A connection test is already running');
+    const session = formSession(key, input, secret);
+    const running = probes().testConnection(session);
+    const mine = { key, cancel: running.cancel };
+    testing = mine;
+    try {
+      return await running.done;
+    } finally {
+      cancelPrompts(key);
+      if (testing === mine) testing = null;
+    }
+  });
+  handle('server:test-cancel', (requestId) => {
+    if (testing?.key === `test:${str(requestId, 64)}`) stopTest();
+  });
+
+  /* Folders only: names and the path they are in. Uses a connected tab when there is one. */
+  const browse = async (mine, dir) => {
+    const sftp = await (mine.tab ? mine.tab.session : mine.session).sftp();
+    return probes().listFolders(sftp, dir);
+  };
+  handle('browse:open', async (requestId, input, secret, dir) => {
+    const key = `browse:${str(requestId, 64)}`;
+    closeBrowse();
+    const open = tabFor(input);
+    const mine = { key, tab: open, session: open ? null : formSession(key, input, secret) };
+    browsing = mine;
+    try {
+      if (mine.session) await mine.session.signIn();
+      const wanted = str(dir);
+      try {
+        return await browse(mine, wanted);
+      } catch (e) {
+        if (!wanted || browsing !== mine) throw e;
+        return { ...(await browse(mine, '')), missing: true };
+      }
+    } catch (e) {
+      if (browsing === mine) closeBrowse();
+      throw e;
+    }
+  });
+  handle('browse:list', (requestId, dir) => {
+    if (browsing?.key !== `browse:${str(requestId, 64)}`) throw new Error('This folder list has been closed');
+    return browse(browsing, remoteDir(dir));
+  });
+  handle('browse:close', (requestId) => {
+    if (browsing?.key === `browse:${str(requestId, 64)}`) closeBrowse();
+  });
 }
 
 /* A local tab has nothing to transfer. */
@@ -294,6 +393,25 @@ function registerIpc() {
     store.removeServer(str(id, 64));
     secrets.remove(id);
   });
+  handle('servers:remove', (list) => {
+    const gone = ids(list);
+    store.removeServers(gone);
+    for (const id of gone) secrets.remove(id);
+  });
+  handle('server:favorite', (id, on) => store.setFavorite(str(id, 64), on === true));
+  handle('items:move', (items, parentId) => {
+    const undo = store.moveItems({ servers: ids(obj(items).servers), folders: ids(items.folders) }, parentId === null ? null : str(parentId, 64));
+    const token = newId();
+    moves.set(token, undo);
+    if (moves.size > 20) moves.delete(moves.keys().next().value);
+    return { token, servers: undo.servers.length, folders: undo.folders.length };
+  });
+  handle('items:undo', (token) => {
+    const undo = moves.get(str(token, 64));
+    if (!undo) throw new Error('This move can no longer be undone');
+    moves.delete(token);
+    return store.undoMove(undo);
+  });
   handle('server:duplicate', (id) => {
     const source = store.getServer(str(id, 64));
     if (!source) throw new Error('Server not found');
@@ -304,8 +422,9 @@ function registerIpc() {
   });
   handle('folder:save', (f) => store.saveFolder({
     id: obj(f).id ? str(f.id, 64) : undefined,
-    name: str(f.name, 200),
+    name: f.id && f.name === undefined ? undefined : str(f.name, 200),
     parentId: f.parentId ? str(f.parentId, 64) : null,
+    color: f.color === undefined ? undefined : str(f.color, 20),
   }));
   handle('folder:remove', (id) => store.removeFolder(str(id, 64)));
   handle('settings:set', (patch) => {
@@ -389,8 +508,10 @@ function registerIpc() {
     }
   });
   /* The window only says whether to include passwords; they are read and encrypted here. */
-  handle('export:connections', async (includePasswords, filePassword) => {
-    const data = store.list();
+  /* only: the ids of the servers to export, or nothing for all of them. */
+  handle('export:connections', async (includePasswords, filePassword, only) => {
+    const data = only === undefined || only === null ? store.list() : exchange.selectServers(store.list(), ids(only));
+    if (only && !data.servers.length) throw new Error('None of the chosen servers is still there');
     const passwords = includePasswords === true ? exchange.collectSecrets(data.servers, secrets) : null;
     const text = await exchange.buildExport(data, passwords, passwords ? str(filePassword, 1024) : '');
     const r = await dialog.showSaveDialog(win, {
@@ -501,6 +622,7 @@ function registerIpc() {
     await t.queue.addDownloads(remoteDir(remote), names(list), target, conflict(t), links(t, 'down'));
   });
 
+  registerProbeIpc();
   registerLocalIpc();
   registerUpdateIpc();
   registerEditIpc(conflict);
@@ -908,7 +1030,11 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('will-attach-webview', (e) => e.preventDefault());
   /* A crashed page loses its tabs, so drop the connections too. */
-  win.webContents.on('render-process-gone', () => { for (const id of [...tabs.keys()]) closeTab(id); });
+  win.webContents.on('render-process-gone', () => {
+    for (const id of [...tabs.keys()]) closeTab(id);
+    stopTest();
+    closeBrowse();
+  });
   win.on('close', (e) => {
     if (closeConfirmed || (!isBusy() && !edits.list().length && !closing.size && !localTabs().some((t) => t.session.hasProcesses()))) return;
     e.preventDefault();

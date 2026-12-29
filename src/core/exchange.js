@@ -7,7 +7,7 @@
  * authenticated by the same tag, so a changed host cannot receive a stored password.
  */
 const crypto = require('crypto');
-const { cleanServer, isObject } = require('./store');
+const { cleanServer, cleanColor, isObject } = require('./store');
 
 const FORMAT = 'dermaga-connections';
 const VERSION = 1;
@@ -18,7 +18,7 @@ const MAX_SECRET = 4096;
 const KDF = { N: 2 ** 17, r: 8, p: 1 };
 /* A file may ask for other costs, but never more than this machine should spend on it. */
 const LIMITS = { N: [2 ** 14, 2 ** 20], r: [1, 16], p: [1, 4], memory: 256 * 1024 * 1024 };
-const SERVER_FIELDS = ['id', 'kind', 'distro', 'name', 'folderId', 'host', 'port', 'username', 'auth', 'keyPath', 'startDir', 'legacyAlgorithms', 'note'];
+const SERVER_FIELDS = ['id', 'kind', 'distro', 'name', 'folderId', 'host', 'port', 'username', 'auth', 'keyPath', 'startDir', 'startInTerminal', 'legacyAlgorithms', 'note'];
 const WRONG = 'Wrong file password, or the file has been changed.';
 const BROKEN = 'This is not a valid Dermaga connections file.';
 
@@ -48,7 +48,8 @@ async function buildExport({ folders, servers }, secrets = null, filePassword = 
     format: FORMAT,
     version: VERSION,
     exportedAt: new Date().toISOString(),
-    folders: folders.map((f) => pick(f, ['id', 'name', 'parentId'])),
+    /* Keys added later: the version stays, older programs pass over them. */
+    folders: folders.map((f) => ({ ...pick(f, ['id', 'name', 'parentId']), ...(cleanColor(f.color) ? { color: f.color } : {}) })),
     servers: servers.map((s) => pick(s, SERVER_FIELDS)),
   };
   if (secrets) {
@@ -106,6 +107,10 @@ function parseExchange(text) {
     return names;
   };
 
+  /* By the JSON of the path, for the groups an import has to make. */
+  const colors = new Map();
+  for (const [id, f] of folders) if (cleanColor(f.color)) colors.set(JSON.stringify(pathOf(id)), f.color);
+
   const items = [];
   const used = new Set();
   let skipped = 0;
@@ -120,6 +125,7 @@ function parseExchange(text) {
     items,
     emptyFolders: [...folders.keys()].filter((id) => !used.has(id)).map(pathOf),
     skipped,
+    colors,
     envelope: secrets === undefined ? null : { ...readEnvelope(secrets), aad: Buffer.from(JSON.stringify(header)) },
   };
 }
@@ -152,6 +158,16 @@ async function decryptSecrets(envelope, filePassword) {
   return out;
 }
 
+/* The chosen servers only, with the groups they are in. */
+function selectServers({ folders, servers }, ids) {
+  const wanted = new Set(ids);
+  const chosen = servers.filter((s) => wanted.has(s.id));
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const keep = new Set();
+  for (const s of chosen) for (let f = byId.get(s.folderId); f && !keep.has(f.id); f = byId.get(f.parentId)) keep.add(f.id);
+  return { folders: folders.filter((f) => keep.has(f.id)), servers: chosen };
+}
+
 /* The only secret a server can use is the one matching its authentication type. */
 const secretKind = (server) => ({ password: 'password', key: 'passphrase' })[server.auth] || null;
 
@@ -180,12 +196,12 @@ async function applyImport({ parsed, items, filePassword, store, secrets }) {
     const kind = secretKind(item);
     const value = kind && passwords.get(item.ref)?.[kind];
     if (value && secrets.set(id, kind, value)) saved++;
-  }).length;
-  for (const folderPath of parsed.emptyFolders) store.ensureFolder(folderPath);
+  }, parsed.colors).length;
+  for (const folderPath of parsed.emptyFolders) store.ensureFolder(folderPath, parsed.colors);
   return { servers: count, passwords: saved };
 }
 
 module.exports = {
   buildExport, parseExchange, decryptSecrets, collectSecrets, applyImport,
-  MIN_PASSWORD, MAX_BYTES, KDF,
+  selectServers, MIN_PASSWORD, MAX_BYTES, KDF,
 };
