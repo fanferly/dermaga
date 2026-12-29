@@ -939,3 +939,4 @@ require('./safety.core');
 require('./groups.core');
 require('./panels.core');
 require('./transfers.core');
+require('./settings.core');
