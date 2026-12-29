@@ -22,11 +22,13 @@ const { safeLocalName, posix } = require('./paths');
 
 const fsp = fs.promises;
 const LARGE = 10 * 1024 * 1024;
+const MAX_EDIT = 100 * 1024 * 1024;
 const VERIFY_MAX = 32 * 1024 * 1024;
 const hashOf = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const random = () => crypto.randomBytes(8).toString('hex');
 const two = (n) => String(n).padStart(2, '0');
 const stamp = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+const megabytes = (bytes) => `${Math.ceil(bytes / (1024 * 1024))} MB`;
 const signature = (st) => `${st.size}:${st.mtimeMs}:${st.ino}`;
 
 const statOrNull = (sftp, path) => call(sftp, 'stat', path).catch((e) => { if (e.code === 2) return null; throw e; });
@@ -73,9 +75,9 @@ class EditManager extends EventEmitter {
    * ask(tabId, kind, data) shows a question and resolves with the answer (null: dismissed).
    * trash(path) moves to the Recycle Bin.
    */
-  constructor({ root, connect, ask, trash, pollMs = 2000, stableMs = 500, largeBytes = LARGE }) {
+  constructor({ root, connect, ask, trash, pollMs = 2000, stableMs = 500, largeBytes = LARGE, maxBytes = MAX_EDIT }) {
     super();
-    Object.assign(this, { root, connect, ask, trash, pollMs, stableMs, largeBytes });
+    Object.assign(this, { root, connect, ask, trash, pollMs, stableMs, largeBytes, maxBytes });
     this.edits = new Map();
     this.opening = new Map();
   }
@@ -149,6 +151,9 @@ class EditManager extends EventEmitter {
     const before = await call(sftp, 'stat', remotePath);
     if ((before.mode & 0o170000) !== 0o100000) throw new Error('Only regular files can be edited');
     const name = localName(remotePath);
+    if (before.size > this.maxBytes) {
+      throw new Error(`"${name}" is ${megabytes(before.size)}; files over ${megabytes(this.maxBytes)} cannot be edited. Use Download instead.`);
+    }
     const head = before.size ? await this._head(sftp, remotePath, Math.min(before.size, 8192)) : Buffer.alloc(0);
     const binary = looksBinary(head);
     const large = before.size > this.largeBytes;
@@ -252,9 +257,13 @@ class EditManager extends EventEmitter {
     return e.running;
   }
 
-  /* The local file, only if it did not change while being read. */
+  /* The local file, only if it did not change while being read. One over the limit is not read. */
   async _read(e) {
     const path = nodePath.join(e.dir, 'file', e.name);
+    const size = (await fsp.stat(path).catch(() => null))?.size;
+    if (size > this.maxBytes) {
+      throw new Error(`The local copy is ${megabytes(size)}; files over ${megabytes(this.maxBytes)} are not uploaded from the editor. Use Upload instead.`);
+    }
     try {
       const before = await fsp.stat(path);
       const data = await fsp.readFile(path);
@@ -430,7 +439,8 @@ class EditManager extends EventEmitter {
 
   /* ---------- closing ---------- */
   async isDirty(e) {
-    return this._dirty(e, await this._read(e));
+    /* A copy that cannot be read, or is too large to, counts as changed. */
+    return this._dirty(e, await this._read(e).catch(() => null));
   }
 
   /* Edits with changes the server does not have (or an upload still going). */

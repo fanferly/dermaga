@@ -791,7 +791,8 @@ test('against OpenSSH sshd', { timeout: 600000, skip: LINUX }, async (t) => {
     server.own(hostile);
     const down = path.join(work, 'hostile-out', 'inner');
     fs.mkdirSync(down, { recursive: true });
-    await queue.addDownloads(remote, ['hostile'], down, never);
+    /* Links to files inside a folder are followed only when allowed. */
+    await queue.addDownloads(remote, ['hostile'], down, never, async () => 'follow');
     await finished();
     assert.deepStrictEqual(fs.readdirSync(path.join(work, 'hostile-out')), ['inner']);
     const got = fs.readdirSync(path.join(down, 'hostile'));
@@ -934,3 +935,4 @@ require('./local.core');
 require('./wsl.core');
 require('./updates.core');
 require('./terminal.core');
+require('./safety.core');

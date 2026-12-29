@@ -5,6 +5,11 @@ const Transfers = (() => {
   const jobs = new Map();
   const rows = new Map();
   const MAX_ROWS = 200;
+  /* A button that has just appeared ignores clicks: they were meant for what was there before. */
+  const SETTLE = 300;
+  /* The order in which work came in, across all tabs. */
+  let nextSeq = 1;
+  let stuck = true;
   const RANK = { active: 0, incomplete: 1, failed: 1, queued: 2, cancelled: 3, skipped: 3, done: 4 };
   const LABEL = { queued: '… Queued', active: '▶ Transferring', done: '✓ Done', skipped: '– Skipped', cancelled: '✕ Cancelled', failed: '⚠ Failed', incomplete: '⚠ Incomplete' };
   let refreshTimer = null;
@@ -13,10 +18,12 @@ const Transfers = (() => {
   function update(tabId, changed) {
     const tab = Tabs.get(tabId);
     if (!tab) return;
+    let added = false;
     for (const job of changed) {
       const key = `${tabId}:${job.id}`;
       const before = jobs.get(key);
-      jobs.set(key, { ...job, key, tabId, server: tab.title });
+      added ||= !before;
+      jobs.set(key, { ...job, key, tabId, server: tab.title, seq: before?.seq || nextSeq++ });
       /* Show newly uploaded files when their folder is on screen. */
       const shown = Files.current();
       if (job.dir === 'up' && job.state !== 'queued' && job.state !== 'active' && before?.state !== job.state &&
@@ -31,7 +38,21 @@ const Transfers = (() => {
         localTimer = setTimeout(Local.refresh, 300);
       }
     }
-    render();
+    render(added);
+  }
+
+  function actionButton(key, name, label, run) {
+    const button = el('button', { type: 'button', class: name, text: label });
+    button.addEventListener('click', () => {
+      const job = jobs.get(key);
+      if (job && performance.now() - button.shownAt >= SETTLE) run(job.tabId, job.id);
+    });
+    return button;
+  }
+
+  function showButton(button, visible) {
+    if (visible && button.style.visibility !== 'visible') button.shownAt = performance.now();
+    button.style.visibility = visible ? 'visible' : 'hidden';
   }
 
   function createRow(key) {
@@ -43,28 +64,39 @@ const Transfers = (() => {
       size: el('span', { class: 'bytes' }),
       speed: el('span', { class: 'speed' }),
       state: el('span', { class: 'state' }),
-      button: el('button'),
+      cancel: actionButton(key, 'cancel', 'Cancel', (tabId, id) => api.cancelTransfer(tabId, id)),
+      retry: actionButton(key, 'retry', 'Retry', (tabId, id) => api.retryTransfer(tabId, id)),
     };
-    parts.button.addEventListener('click', () => {
-      const job = jobs.get(key);
-      if (!job) return;
-      if (job.state === 'queued' || job.state === 'active') api.cancelTransfer(job.tabId, job.id);
-      else api.retryTransfer(job.tabId, job.id);
-    });
     const node = el('div', { class: 'transfer' }, Object.values(parts));
     return { node, parts };
   }
 
-  function render() {
-    const all = [...jobs.values()];
+  /*
+   * The rows in the order they came in. When there are too many, finished ones make room;
+   * running and failed ones are always there.
+   */
+  function pick(all) {
+    if (all.length <= MAX_ROWS) return all;
+    const finished = (j) => RANK[j.state] >= 3;
+    const byNeed = [...all].sort((a, b) => RANK[a.state] - RANK[b.state] || (finished(a) ? b.seq - a.seq : a.seq - b.seq));
+    const must = all.filter((j) => RANK[j.state] <= 1).length;
+    return byNeed.slice(0, Math.max(MAX_ROWS, must)).sort((a, b) => a.seq - b.seq);
+  }
+
+  const atBottom = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 4;
+
+  function render(added = false) {
+    const list = $('#transfer-list');
+    /* Looked at before anything changes: only a list left at its end goes on to the new end. */
+    const follow = added && atBottom(list);
+    const all = [...jobs.values()].sort((a, b) => a.seq - b.seq);
     $('#transfers').hidden = !all.length;
     const count = (...states) => all.filter((j) => states.includes(j.state)).length;
     const summary = [['active', count('active')], ['queued', count('queued')], ['done', count('done')], ['skipped', count('skipped')],
       ['cancelled', count('cancelled')], ['failed', count('failed')], ['incomplete', count('incomplete')]]
       .filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ');
-    const shown = all.sort((a, b) => RANK[a.state] - RANK[b.state] || a.id - b.id).slice(0, MAX_ROWS);
-    $('#transfer-summary').textContent = summary + (all.length > MAX_ROWS ? ` (showing ${MAX_ROWS} of ${all.length})` : '');
-    const list = $('#transfer-list');
+    const shown = pick(all);
+    $('#transfer-summary').textContent = summary + (shown.length < all.length ? ` (showing ${shown.length} of ${all.length})` : '');
     const keep = new Set(shown.map((j) => j.key));
     for (const [key, row] of rows) if (!keep.has(key)) { row.node.remove(); rows.delete(key); }
     shown.forEach((job, index) => {
@@ -85,10 +117,11 @@ const Transfers = (() => {
       p.state.title = job.error;
       const cancellable = job.state === 'queued' || job.state === 'active';
       const retryable = ['failed', 'cancelled', 'incomplete'].includes(job.state) && !!job.src && !!job.dst;
-      p.button.textContent = cancellable ? 'Cancel' : 'Retry';
-      p.button.style.visibility = cancellable || retryable ? 'visible' : 'hidden';
+      showButton(p.cancel, cancellable);
+      showButton(p.retry, retryable);
       if (list.children[index] !== row.node) list.insertBefore(row.node, list.children[index] || null);
     });
+    if (follow) list.scrollTop = list.scrollHeight;
   }
 
   function drop(tabId) {
@@ -106,7 +139,10 @@ const Transfers = (() => {
       render();
     });
     $('#transfer-toggle').addEventListener('click', (e) => {
+      const list = $('#transfer-list');
+      if (!$('#transfers').classList.contains('collapsed')) stuck = atBottom(list);
       const collapsed = $('#transfers').classList.toggle('collapsed');
+      if (!collapsed && stuck) list.scrollTop = list.scrollHeight;
       e.target.textContent = collapsed ? 'Show list' : 'Hide list';
     });
   }

@@ -10,9 +10,22 @@ const { safeLocalName, insideDir, joinRemote, isEntryName, posix } = require('./
 const CHUNK = 32768;
 const PARALLEL = 32;
 const UPDATE_MS = 200;
+const SPEED_WINDOW = 3000;
 const fsp = fs.promises;
 
 class Stopped extends Error {}
+
+/* Bytes per second over about the last three seconds. Call it with the bytes done so far. */
+function speedMeter(now = Date.now) {
+  const samples = [[now(), 0]];
+  return (done) => {
+    const time = now();
+    while (samples.length > 1 && time - samples[1][0] >= SPEED_WINDOW) samples.shift();
+    if (time - samples[samples.length - 1][0] >= 100) samples.push([time, done]);
+    const [since, had] = samples[0];
+    return (done - had) / Math.max(0.2, (time - since) / 1000);
+  };
+}
 
 const localStat = (p) => fsp.lstat(p).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
 
@@ -114,6 +127,21 @@ class TransferQueue extends EventEmitter {
     return job;
   }
 
+  /*
+   * Links to files found inside a folder are followed only when the user says so.
+   * askLinks({count, examples}) resolves with 'skip', 'follow', or null to cancel the batch.
+   */
+  async _resolveLinks(plan, askLinks, readTarget) {
+    const links = plan.filter((item) => item.link);
+    if (!links.length) return true;
+    const examples = await Promise.all(links.slice(0, 5).map(async ({ src }) => ({ path: src, target: await readTarget(src).catch(() => '?') })));
+    const answer = askLinks ? await askLinks({ count: links.length, examples }) : 'skip';
+    if (answer === 'follow') return true;
+    if (answer !== 'skip') return false;
+    for (const item of links) Object.assign(item, { skip: true, conflict: false, error: 'Link to a file was not followed' });
+    return true;
+  }
+
   /* askConflict(name, path) resolves with {action:'overwrite'|'skip', all} or null to cancel the batch. */
   async _resolveConflicts(plan, askConflict) {
     let always = null;
@@ -133,12 +161,12 @@ class TransferQueue extends EventEmitter {
   }
 
   _enqueue(plan, failures) {
-    for (const { skip, conflict, info, ...item } of plan) this._add(skip ? { ...item, state: 'skipped' } : item);
+    for (const { skip, conflict, info, link, ...item } of plan) this._add(skip ? { ...item, state: 'skipped' } : item);
     for (const f of failures) this._add(f);
     this._pump();
   }
 
-  async addUploads(localPaths, remoteDir, askConflict) {
+  async addUploads(localPaths, remoteDir, askConflict, askLinks) {
     const sftp = await this.getSftp();
     const plan = [];
     const failures = [];
@@ -146,9 +174,11 @@ class TransferQueue extends EventEmitter {
     const note = (src, dst, state, error) => failures.push({ dir: 'up', name: nodePath.basename(src), src, dst, state, error });
     const walk = async (src, dst, existing, top) => {
       let st;
+      let link = false;
       try {
         st = await fsp.lstat(src);
         if (st.isSymbolicLink()) {
+          link = !top;
           st = await fsp.stat(src);
           if (st.isDirectory() && !top) return note(src, dst, 'skipped', 'Link to a folder was not followed');
         }
@@ -173,7 +203,7 @@ class TransferQueue extends EventEmitter {
       if (!st.isFile()) return note(src, dst, 'skipped', 'Not a regular file');
       if (there && isDirMode(there.mode)) return note(src, dst, 'failed', 'A folder with this name already exists on the server');
       const info = there && { source: { size: st.size, mtime: Math.floor(st.mtimeMs / 1000) }, target: { size: there.size, mtime: there.mtime } };
-      plan.push({ dir: 'up', name: posix.basename(dst), src, dst, size: st.size, conflict: !!there, info });
+      plan.push({ dir: 'up', name: posix.basename(dst), src, dst, size: st.size, conflict: !!there, info, link });
       return undefined;
     };
     for (const src of localPaths) {
@@ -182,6 +212,7 @@ class TransferQueue extends EventEmitter {
       const dst = joinRemote(remoteDir, name);
       await walk(src, dst, await exists(sftp, dst), true);
     }
+    if (!(await this._resolveLinks(plan, askLinks, (src) => fsp.readlink(src)))) return;
     if (!(await this._resolveConflicts(plan, askConflict))) return;
     for (const d of dirs) {
       try {
@@ -195,7 +226,7 @@ class TransferQueue extends EventEmitter {
   }
 
   /* items: entry names inside remoteDir. Local names are sanitised and kept inside localDir. */
-  async addDownloads(remoteDir, names, localDir, askConflict) {
+  async addDownloads(remoteDir, names, localDir, askConflict, askLinks) {
     const sftp = await this.getSftp();
     const plan = [];
     const failures = [];
@@ -215,6 +246,7 @@ class TransferQueue extends EventEmitter {
     const note = (src, name, state, error) => failures.push({ dir: 'down', name, src, dst: '', state, error });
     const walk = async (src, name, attrs, parts, top) => {
       let st = attrs;
+      const link = !top && isLinkMode(st.mode);
       if (isLinkMode(st.mode)) {
         try { st = await call(sftp, 'stat', src); } catch { return note(src, name, 'skipped', 'Broken link'); }
         if (isDirMode(st.mode) && !top) return note(src, name, 'skipped', 'Link to a folder was not followed');
@@ -233,7 +265,7 @@ class TransferQueue extends EventEmitter {
       if ((st.mode & 0o170000) !== 0o100000) return note(src, name, 'skipped', 'Not a regular file');
       if (there && there.isDirectory()) return note(src, name, 'failed', 'A folder with this name is in the way');
       const info = there && { source: { size: st.size, mtime: st.mtime }, target: { size: there.size, mtime: Math.floor(there.mtimeMs / 1000) } };
-      plan.push({ dir: 'down', name: localName, src, dst, size: st.size, conflict: !!there, info });
+      plan.push({ dir: 'down', name: localName, src, dst, size: st.size, conflict: !!there, info, link });
       return undefined;
     };
     for (const name of names) {
@@ -244,6 +276,7 @@ class TransferQueue extends EventEmitter {
         note(src, name, 'failed', e.message);
       }
     }
+    if (!(await this._resolveLinks(plan, askLinks, (src) => call(sftp, 'readlink', src)))) return;
     if (!(await this._resolveConflicts(plan, askConflict))) return;
     for (const d of dirs) {
       try { await fsp.mkdir(d, { recursive: true }); } catch (e) { failures.push({ dir: 'down', name: nodePath.basename(d), src: '', dst: d, state: 'failed', error: reason(e, {}) }); }
@@ -269,14 +302,14 @@ class TransferQueue extends EventEmitter {
   }
 
   async _run(job) {
-    const started = Date.now();
+    const meter = speedMeter();
     job.done = 0;
     job.speed = 0;
     job.error = '';
     job.touched = false;
     const progress = (n) => {
       job.done += n;
-      job.speed = job.done / Math.max(0.2, (Date.now() - started) / 1000);
+      job.speed = meter(job.done);
       this._touch(job);
     };
     try {
@@ -417,4 +450,4 @@ class TransferQueue extends EventEmitter {
   }
 }
 
-module.exports = { TransferQueue, pipeline, sftpRead, sftpWrite };
+module.exports = { TransferQueue, speedMeter, pipeline, sftpRead, sftpWrite };

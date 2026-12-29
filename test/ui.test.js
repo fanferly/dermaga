@@ -112,7 +112,7 @@ async function until(check, what, timeout = 20000) {
     await step('empty state, About', async () => {
       await both('01-empty');
       await page.click('#btn-about');
-      assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.5\.0\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
+      assert.match(await page.locator('dialog').innerText(), /Dermaga\s+Version 0\.5\.1\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
       await shot('02-about');
       await dialogButton('Close').click();
     });
@@ -495,10 +495,10 @@ async function until(check, what, timeout = 20000) {
       await page.waitForSelector('.transfer.active');
       await sleep(700);
       await shot('12-transfer-1280');
-      await page.locator('.transfer.active button').click();
+      await page.locator('.transfer.active button.cancel').click();
       await page.waitForSelector('.transfer.cancelled');
       await until(() => !fs.readdirSync(server.home).some((f) => f.startsWith('very large')), 'part removed');
-      assert.strictEqual(await page.locator('.transfer.cancelled button').innerText(), 'Retry');
+      assert.strictEqual(await page.locator('.transfer.cancelled button:visible').innerText(), 'Retry');
       await page.click('#transfer-clear');
       await page.waitForSelector('#transfers', { state: 'hidden' });
     });
@@ -851,6 +851,12 @@ async function until(check, what, timeout = 20000) {
 
     await require('./terminal.ui')({
       step, shot, size, until, sleep, assert, fs, path, server, work, connected, see, type, terminalText, profileDir, relaunch, launch, dialogButton,
+      get page() { return page; },
+      get app() { return app; },
+    });
+
+    await require('./v051.ui')({
+      step, shot, size, until, sleep, assert, fs, path, server, work, openDialog, dialogButton, connected, profileDir, relaunch, launch,
       get page() { return page; },
       get app() { return app; },
     });

@@ -60,13 +60,15 @@ const setupName = (version) => `Dermaga-Setup-${version}.exe`;
 
 /*
  * The newest release of this app that is above `current`, or null. The list also holds
- * releases of other apps. Pre-releases count, drafts do not.
+ * releases of other apps. Drafts never count; pre-releases only when asked for, and a release
+ * that does not plainly say it is not one is taken to be one.
  */
-function findRelease(list, current, downloads = DOWNLOADS) {
+function findRelease(list, current, downloads = DOWNLOADS, prereleases = true) {
   if (!Array.isArray(list)) throw new Error('The answer is not a list of releases');
   let best = null;
   for (const r of list) {
     if (!r || typeof r !== 'object' || r.draft !== false || typeof r.tag_name !== 'string') continue;
+    if (!prereleases && r.prerelease !== false) continue;
     const version = r.tag_name.startsWith('dermaga-v') ? r.tag_name.slice('dermaga-v'.length) : '';
     if (!newer(version, current) || (best && !newer(version, best.version))) continue;
     const asset = (name, max) => {
@@ -161,11 +163,11 @@ function createUpdater({ fetch, version, api = API, downloads = DOWNLOADS, allow
     return Buffer.concat(chunks).toString('utf8');
   }
 
-  async function check() {
+  async function check({ prereleases = true } = {}) {
     const answer = await text(api, 'application/vnd.github+json', MAX_ANSWER);
     let list;
     try { list = JSON.parse(answer); } catch { throw new Error('The answer from GitHub cannot be read'); }
-    return findRelease(list, version, downloads);
+    return findRelease(list, version, downloads, prereleases);
   }
 
   const discard = (download) => (download ? fs.promises.rm(download.dir, { recursive: true, force: true }).catch(() => {}) : Promise.resolve());

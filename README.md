@@ -7,7 +7,7 @@ Local terminals, SSH terminals and an SFTP file manager in one window, for Windo
 ![Dermaga with a terminal above, files of this PC on the left and files of the server on the right](docs/screenshot.png)
 
 - Terminals on this computer in tabs: PowerShell 7, Windows PowerShell, Command Prompt and every WSL distribution; on Linux your login shell. No server, port or password needed.
-- Saved servers in folders, with search. Import from PuTTY and MTPuTTY; export and import connection files.
+- Saved servers in folders, with search. Import from PuTTY and MTPuTTY, showing what each entry brings along; export and import connection files.
 - Terminal tabs with find, copy and paste, and Reconnect.
 - File panel for the server, optionally beside a panel for this PC. Upload, download, drag between the panels, a transfer queue, permissions, Duplicate and Move to.
 - Edit server files in your own editor; each save is uploaded. Files on this PC open in the same editor.
@@ -26,9 +26,10 @@ Get the latest `dermaga-v...` release from [lumiera-releases](https://github.com
 | `Dermaga-<version>-win-x64.zip` | Portable. Unzip and run `Dermaga.exe`. |
 | `Dermaga-<version>-linux-x64.deb` | Debian, Ubuntu and relatives: `sudo apt install ./Dermaga-<version>-linux-x64.deb` |
 | `Dermaga-<version>-linux-x64.AppImage` | Other Linux systems. See [Linux](#linux). |
+| `Dermaga-<version>-sbom.cdx.json` | List of the components used in the build (CycloneDX). |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
-The files are not code-signed, so SmartScreen may show a warning the first time.
+The files are not code-signed, so SmartScreen may show a warning the first time. [SECURITY.md](SECURITY.md#checking-a-download) says how to check where a download was built.
 
 ## Requirements
 
@@ -68,6 +69,8 @@ Passwords can be saved only when a keyring (GNOME Keyring or KWallet) is running
 
 The installed app looks for a newer version a few seconds after its window appears, at most once a day. It asks `https://api.github.com/repos/fanferly/lumiera-releases/releases` for the list of releases. No data about you, your servers or your files is sent; GitHub sees an ordinary request from your network address, as for any web page, and applies its own privacy statement.
 
+All releases so far are pre-releases. About has **Include pre-releases**, on by default; with it off, only full releases are offered.
+
 To switch it off, open About and untick **Check for updates automatically**. **Check for updates** there asks at any time. A copy run from source does not check by itself.
 
 When there is a newer version, a bar offers **What's new**, **Update**, **Later** and **Skip this version**:
@@ -101,6 +104,10 @@ A bar between two areas can be dragged, moved with the arrow keys once it has th
 - Other programs running under your Windows account can use DPAPI too. Saved passwords are only as safe as that account.
 - A new server's host key is shown with its SHA256 fingerprint and must be trusted by you. If a known server's key changes, the connection is refused; you have to remove the saved key yourself before connecting again.
 - Importing from PuTTY or MTPuTTY never imports passwords.
+- The import preview shows each entry's sign-in method, key file, legacy algorithms and start folder. Key files and legacy settings from a file are only taken over when you tick the box for it (it is ticked for your own PuTTY sessions). A key file on a network path is never imported.
+- On Windows, before a key file on a network path is opened the app asks, because Windows may send your sign-in to that computer. The answer is remembered for that exact path.
+- A link to a file inside a folder that is uploaded or downloaded is only followed when you say so.
+- Sign-in questions from a server are marked as its message, and limited in number and length.
 - Exported connection files have no passwords unless you ask for them; then they are encrypted with a file password (scrypt and AES-256-GCM), which cannot be recovered.
 
 Data is kept in `%APPDATA%\Dermaga\` on Windows and `~/.config/Dermaga/` on Linux. To report a security problem, see [SECURITY.md](SECURITY.md).
@@ -113,7 +120,7 @@ Data is kept in `%APPDATA%\Dermaga\` on Windows and `~/.config/Dermaga/` on Linu
 - `.ppk` keys work only in PPK version 2 format (RSA or DSS). Convert others in PuTTYgen with Conversions > Export OpenSSH key.
 - Older servers may need the "legacy algorithms" option of the connection.
 - Following the terminal folder of a server needs Linux on the server and does not work inside `screen` or `tmux`.
-- Editing a server file works through a local working copy in the `edit` folder of the data folder. No editing with `sudo`.
+- Editing a server file works through a local working copy in the `edit` folder of the data folder, for files up to 100 MB. No editing with `sudo`.
 - Folders are not synchronised or compared, and files are not transferred directly between two servers.
 
 ## Build

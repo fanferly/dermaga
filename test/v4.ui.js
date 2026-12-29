@@ -420,7 +420,7 @@ module.exports = async (ctx) => {
     await shot('v50-about-startup');
     await app().evaluate(({ clipboard }) => clipboard.writeText(''));
     await page().locator('.startup button').click();
-    await until(async () => (await app().evaluate(({ clipboard }) => clipboard.readText())).includes('Dermaga 0.5.0'), 'copied');
+    await until(async () => (await app().evaluate(({ clipboard }) => clipboard.readText())).includes('Dermaga 0.5.1'), 'copied');
     const text = await app().evaluate(({ clipboard }) => clipboard.readText());
     for (const secret of [work, server.user, 'Example server', '127.0.0.1', '/home/', '/tmp']) assert.ok(!text.includes(secret), `${secret} in ${text}`);
     console.log(text.split('\n').map((l) => `     ${l}`).join('\n'));

@@ -20,13 +20,89 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function toast(message, kind = 'error') {
-  const node = el('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' },
-    el('span', { text: (kind === 'error' ? '⚠ ' : 'ⓘ ') + message }),
-    el('button', { class: 'icon', title: 'Dismiss', text: '✕', onclick: () => node.remove() }));
-  $('#toasts').append(node);
-  if (kind !== 'error') setTimeout(() => node.remove(), 6000);
-}
+/*
+ * Messages in the corner, above the bars at the bottom. At most three are on screen and the
+ * rest wait behind "N more"; errors come first and stay until closed. The same message again
+ * only counts up. Information goes away by itself, but not while it is pointed at.
+ */
+const toast = (() => {
+  const SHOWN = 3;
+  const INFO_MS = 6000;
+  let toasts = [];
+  let expanded = false;
+  const box = $('#toasts');
+  const more = el('button', { type: 'button', class: 'toast-more', onclick: () => { expanded = true; render(); } });
+  const held = () => box.matches(':hover') || box.contains(document.activeElement);
+
+  function timers() {
+    const stop = held();
+    for (const t of toasts) {
+      if (t.kind === 'error') continue;
+      if (stop && t.timer) {
+        clearTimeout(t.timer);
+        t.timer = null;
+        t.left = Math.max(1000, t.left - (Date.now() - t.since));
+      } else if (!stop && !t.timer) {
+        t.since = Date.now();
+        t.timer = setTimeout(remove, t.left, t);
+      }
+    }
+  }
+
+  function render() {
+    /* Whatever was taken off the page is forgotten. */
+    for (const t of toasts) if (!t.node.isConnected) clearTimeout(t.timer);
+    toasts = toasts.filter((t) => t.node.isConnected);
+    if (toasts.length <= SHOWN) expanded = false;
+    const newest = [...toasts].reverse();
+    const first = [...newest.filter((t) => t.kind === 'error'), ...newest.filter((t) => t.kind !== 'error')];
+    const shown = new Set(expanded ? first : first.slice(0, SHOWN));
+    for (const t of toasts) t.node.hidden = !shown.has(t);
+    const waiting = toasts.length - shown.size;
+    more.textContent = `${waiting} more`;
+    if (!waiting) more.remove();
+    else if (box.firstChild !== more) box.prepend(more);
+    timers();
+  }
+
+  function remove(t) {
+    clearTimeout(t.timer);
+    t.node.remove();
+    render();
+  }
+
+  for (const type of ['mouseenter', 'mouseleave', 'focusin']) box.addEventListener(type, timers);
+  /* The new focus is known only after the event. */
+  box.addEventListener('focusout', () => setTimeout(timers));
+
+  const bars = ['#transfers', '#operations', '#editing'].map((sel) => $(sel));
+  const place = () => {
+    const height = bars.reduce((sum, bar) => sum + bar.offsetHeight, 0);
+    box.style.bottom = `${height + 16}px`;
+    box.style.maxHeight = `calc(100vh - ${height + 24}px)`;
+  };
+  const watch = new ResizeObserver(place);
+  for (const bar of bars) watch.observe(bar);
+
+  return (message, kind = 'error') => {
+    let t = toasts.find((x) => x.node.isConnected && x.kind === kind && x.message === message);
+    const symbol = kind === 'error' ? '⚠ ' : 'ⓘ ';
+    if (t) {
+      t.count++;
+      clearTimeout(t.timer);
+      toasts = toasts.filter((x) => x !== t);
+    } else {
+      t = { message, kind, count: 1, text: el('span') };
+      t.node = el('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, t.text,
+        el('button', { class: 'icon', title: 'Dismiss', 'aria-label': 'Dismiss', text: '✕', onclick: () => remove(t) }));
+    }
+    Object.assign(t, { timer: null, left: INFO_MS });
+    t.text.textContent = `${symbol}${message}${t.count > 1 ? ` ×${t.count}` : ''}`;
+    box.append(t.node);
+    toasts.push(t);
+    render();
+  };
+})();
 
 const guard = (promise) => Promise.resolve(promise).catch((e) => toast(e.message));
 

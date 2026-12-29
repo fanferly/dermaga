@@ -10,12 +10,19 @@ const constants = require('ssh2/lib/protocol/constants.js');
 const { fingerprint, keyType } = require('./hostkeys');
 const { CWD_COMMAND, parseCwd, unknown, unsupported } = require('./cwd');
 const { HIGH_WATER, LOW_WATER } = require('./flow');
+const { isNetworkPath, networkHost } = require('./paths');
 
 const CONNECT_TIMEOUT = 20000;
 const CWD_TIMEOUT = 3000;
 const CWD_MAX_OUTPUT = 16 * 1024;
 const EXEC_MAX_OUTPUT = 16 * 1024;
 const CANCEL_WAIT = 3000;
+/* Limits on the sign-in questions of a server, per connection. */
+const MAX_PROMPTS = 10;
+const MAX_ROUNDS = 10;
+/* Control characters except tab and new line, and the ones that reorder text. */
+const UNSAFE_TEXT = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g;
+const serverText = (value, max) => Array.from(String(value || '').replace(UNSAFE_TEXT, '')).slice(0, max).join('');
 const PPK_HINT = 'This PuTTY key format is not supported. Open it in PuTTYgen, then Conversions > Export OpenSSH key, and select the exported file.';
 const LEGACY = {
   kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'],
@@ -59,9 +66,14 @@ function describeError(err, server) {
 }
 
 class Session extends EventEmitter {
-  /* prompt(kind, data) resolves with the user's answer, or null when cancelled. */
-  constructor({ server, prompt, hostkeys, secrets, wsl = null }) {
+  /*
+   * prompt(kind, data) resolves with the user's answer, or null when cancelled.
+   * networkKeys {has(path), add(path)} remembers the key files on other computers the user allowed.
+   */
+  constructor({ server, prompt, hostkeys, secrets, wsl = null, networkKeys = new Set(), platform = process.platform }) {
     super();
+    this.networkKeys = networkKeys;
+    this.platform = platform;
     this.server = { ...server };
     this.prompt = prompt;
     this.hostkeys = hostkeys;
@@ -154,6 +166,12 @@ class Session extends EventEmitter {
 
   async _loadKey() {
     const file = this.server.keyPath.replace(/^~(?=$|[\\/])/, os.homedir());
+    /* Asked before the file system sees the path: looking at it already contacts that computer. */
+    if (isNetworkPath(file, this.platform) && !this.networkKeys.has(file)) {
+      const allowed = await this.prompt('network-key', this._who({ computer: networkHost(file), path: file }));
+      if (allowed !== true) throw new Cancelled('The key file on another computer was not opened');
+      this.networkKeys.add(file);
+    }
     let data;
     try {
       const stat = await fs.promises.stat(file);
@@ -238,8 +256,12 @@ class Session extends EventEmitter {
 
       const tried = new Set();
       let autoFilled = false;
+      let rounds = 0;
+      const refuse = (message) => { failure = new Error(message); done(failure); };
       const keyboard = async (name, instructions, lang, prompts, finish) => {
         if (stale()) return;
+        if (++rounds > MAX_ROUNDS) return refuse(`The server asked for answers more than ${MAX_ROUNDS} times, so the connection was stopped`);
+        if (prompts.length > MAX_PROMPTS) return refuse(`The server asked ${prompts.length} questions at once (at most ${MAX_PROMPTS} are accepted), so the connection was stopped`);
         const only = prompts.length === 1 ? prompts[0] : null;
         if (only && !only.echo && !autoFilled && creds.password !== undefined &&
             /password/i.test(only.prompt) && !/one[- ]?time|otp|code|token|new password/i.test(only.prompt)) {
@@ -247,9 +269,9 @@ class Session extends EventEmitter {
           return finish([creds.password]);
         }
         const answers = await ask('keyboard', this._who({
-          title: String(name || ''),
-          instructions: String(instructions || ''),
-          prompts: prompts.map((p) => ({ prompt: String(p.prompt), echo: !!p.echo })),
+          title: serverText(name, 200),
+          instructions: serverText(instructions, 2000),
+          prompts: prompts.map((p) => ({ prompt: serverText(p.prompt, 300), echo: !!p.echo })),
         }));
         if (stale()) return;
         if (!answers) return done(new Cancelled());

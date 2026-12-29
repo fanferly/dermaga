@@ -192,12 +192,15 @@ App.save = async (patch) => {
       bar().hidden = false;
     }
 
+    /* The release channel changed, so what was found no longer counts. Not while downloading. */
+    const forget = () => { if (!bar().querySelector('button:disabled')) hide(); };
+
     const progress = (percent) => {
       const text = bar().querySelector('span');
       if (text) text.textContent = `Downloading ${BRAND.name} ${update.version}: ${percent}%`;
     };
 
-    return { show, progress };
+    return { show, progress, forget };
   })();
 
   /* How long starting took, for a report about a slow start. */
@@ -245,6 +248,12 @@ App.save = async (patch) => {
     } });
     const auto = el('input', { type: 'checkbox', checked: !!App.settings.updateCheck });
     auto.addEventListener('change', () => guard(App.save({ updateCheck: auto.checked })));
+    const early = el('input', { type: 'checkbox', checked: !!App.settings.updatePrereleases });
+    early.addEventListener('change', () => {
+      result.textContent = '';
+      Update.forget();
+      guard(App.save({ updatePrereleases: early.checked }));
+    });
     modal({
       title: `About ${BRAND.name}`,
       body: [el('div', { class: 'about' },
@@ -256,6 +265,7 @@ App.save = async (patch) => {
         el('span', { class: 'legal', text: `Free software under ${BRAND.license}, with no warranty. You may share and change it under that license; see the LICENSE file in the application folder.` }),
         check, result,
         el('label', { class: 'check' }, auto, el('span', { text: 'Check for updates automatically' })),
+        el('label', { class: 'check' }, early, el('span', { text: 'Include pre-releases' })),
         startupSection())],
       focus: 'primary',
       cancelValue: true,
@@ -303,9 +313,14 @@ App.save = async (patch) => {
       answer = (v) => (v ? { value: input.value, remember: remember.checked } : null);
     } else if (kind === 'keyboard') {
       const inputs = data.prompts.map((p) => (p.echo ? el('input', { type: 'text', autocomplete: 'off' }) : secret()));
+      /* Everything the server wrote stands in one box that says so. */
       spec = {
-        title: data.title || `Sign in to ${data.name}`,
-        body: [line(target, 'hint'), data.instructions ? line(data.instructions, 'server-text') : null, data.prompts.map((p, i) => labelled(p.prompt, p.echo ? inputs[i] : secretField(inputs[i])))],
+        title: `Sign in to ${data.name}`,
+        body: [line(target, 'hint'), el('div', { class: 'from-server' },
+          el('p', { class: 'hint', text: 'Message from the server' }),
+          data.title ? line(data.title, 'strong server-text') : null,
+          data.instructions ? line(data.instructions, 'server-text') : null,
+          data.prompts.map((p, i) => labelled(p.prompt, p.echo ? inputs[i] : secretField(inputs[i]))))],
         buttons: cancelOk('Continue'),
       };
       answer = (v) => (v ? inputs.map((i) => i.value) : null);
@@ -361,6 +376,37 @@ App.save = async (patch) => {
         buttons: [{ label: 'Cancel transfer', value: false }, { label: 'Skip', value: 'skip', primary: true }, { label: 'Overwrite', value: 'overwrite', danger: true }],
       };
       answer = (v) => (v ? { action: v, all: all.checked } : null);
+    } else if (kind === 'links') {
+      const rest = data.count - data.examples.length;
+      spec = {
+        title: 'Links to files in the folder',
+        wide: true,
+        focus: 'primary',
+        /* Esc cancels the whole transfer. */
+        cancelValue: null,
+        body: [
+          line(`The folders to ${data.dir === 'up' ? 'upload' : 'download'} hold ${data.count} link${data.count === 1 ? '' : 's'} to files. A link can point to a file outside these folders.`),
+          el('ul', { class: 'names' }, data.examples.map((x) => el('li', { text: `${x.path} → ${x.target}` }))),
+          rest > 0 ? line(`…and ${rest} more.`, 'hint') : null,
+          line('Press Esc to cancel the transfer.', 'hint'),
+        ],
+        buttons: [{ label: 'Copy what they point to', value: 'follow' }, { label: 'Skip links', value: 'skip', primary: true }],
+      };
+      answer = (v) => v || null;
+    } else if (kind === 'network-key') {
+      spec = {
+        title: 'Open a key file on another computer?',
+        wide: true,
+        /* Enter must not contact that computer. */
+        focus: 'primary',
+        body: [
+          line(`The key file for "${data.name}" is on the computer "${data.computer}".`),
+          line(data.path, 'hint'),
+          line('Windows may send your sign-in to that computer. Go on only if you trust it.'),
+        ],
+        buttons: [{ label: 'Open key file', value: true, danger: true }, { label: 'Cancel', value: false, primary: true }],
+      };
+      answer = (v) => v === true;
     } else if (kind === 'edit-conflict') {
       spec = {
         title: data.deleted ? 'The file is no longer on the server' : 'The file was changed on the server',

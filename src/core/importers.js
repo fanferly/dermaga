@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 'use strict';
 /* Pure parsers. Passwords found in any source are never read. */
+const { isNetworkPath } = require('./paths');
 
 function decodeSessionName(raw) {
   try {
@@ -169,4 +170,19 @@ function markDuplicates(items, existing) {
   });
 }
 
-module.exports = { parseRegQuery, parseMtputty, parseXml, markDuplicates, decodeText, decodeSessionName };
+/*
+ * What of an imported server may be saved. Key files and legacy algorithms only when the user
+ * allowed them; a key file on another computer never.
+ */
+function restrictImport(item, allowKeys, platform = process.platform) {
+  if (item.kind === 'wsl') return item;
+  const out = { ...item };
+  if (allowKeys !== true || (out.keyPath && isNetworkPath(out.keyPath, platform))) {
+    out.keyPath = '';
+    if (out.auth === 'key') out.auth = 'ask';
+  }
+  if (allowKeys !== true) out.legacyAlgorithms = false;
+  return out;
+}
+
+module.exports = { restrictImport, parseRegQuery, parseMtputty, parseXml, markDuplicates, decodeText, decodeSessionName };

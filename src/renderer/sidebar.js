@@ -17,6 +17,26 @@ const Sidebar = (() => {
 
   const address = (s) => (s.kind === 'wsl' ? `${s.username ? `${s.username}@` : ''}${s.distro} (WSL)` : `${s.username ? `${s.username}@` : ''}${s.host}:${s.port}`);
 
+  const SIGN_IN = { password: 'Password', key: 'Key file', ask: 'Ask each time' };
+  /* What a row of the import preview would bring along besides its address. */
+  function importDetails(item) {
+    const detail = (text, title, cls) => el('span', { class: cls, text, title });
+    const out = [];
+    if (item.kind !== 'wsl') out.push(detail(`Sign-in: ${SIGN_IN[item.auth]}`));
+    if (item.networkKey) out.push(detail('Network key file: not imported', item.keyPath, 'warn'));
+    else if (item.keyPath) out.push(detail(`Key file: ${item.keyPath.split(/[\\/]/).filter(Boolean).pop() || item.keyPath}`, item.keyPath));
+    if (item.legacyAlgorithms) out.push(detail('Legacy algorithms'));
+    if (item.startDir) out.push(detail(`Start folder: ${item.startDir}`, item.startDir));
+    return el('span', { class: 'details' }, out);
+  }
+
+  async function duplicateServer(server) {
+    const copy = await api.duplicateServer(server.id);
+    await reload();
+    const secrets = [copy.hasPassword && 'password', copy.hasPassphrase && 'key passphrase'].filter(Boolean);
+    if (secrets.length) toast(`The saved ${secrets.join(' and ')} of "${server.name}" ${secrets.length > 1 ? 'were' : 'was'} copied to the new entry too.`, 'info');
+  }
+
   function toggle(id) {
     if (!collapsed.delete(id)) collapsed.add(id);
     localStorage.setItem('collapsed', JSON.stringify([...collapsed]));
@@ -55,7 +75,7 @@ const Sidebar = (() => {
       popupMenu(e.clientX, e.clientY, kind === 'server' ? [
         { label: 'Connect', run: open },
         { label: 'Edit…', key: 'F2', run: () => edit(item) },
-        { label: 'Duplicate', run: () => guard(api.duplicateServer(item.id).then(reload)) },
+        { label: 'Duplicate', run: () => guard(duplicateServer(item)) },
         null,
         { label: 'Delete', danger: true, run: () => removeServer(item) },
       ] : [
@@ -271,8 +291,12 @@ const Sidebar = (() => {
     const list = el('div', { class: 'import-list', onchange: sync }, preview.items.map((item, i) => el('label', { class: 'import-row' },
       boxes[i],
       el('span', { class: 'label', title: [...item.folderPath, item.name].join(' / '), text: [...item.folderPath, item.name].join(' / ') }),
-      el('span', { class: 'target', text: address(item) }),
-      el('span', { class: 'tag', text: item.duplicate ? 'Already saved' : '' }))));
+      el('span', { class: 'target', title: address(item), text: address(item) }),
+      el('span', { class: 'tag', text: item.duplicate ? 'Already saved' : '' }),
+      importDetails(item))));
+    /* Only a suggestion for this window; the main process applies the choice. */
+    const hasKeys = preview.items.some((item) => (item.keyPath && !item.networkKey) || item.legacyAlgorithms);
+    const includeKeys = el('input', { type: 'checkbox', checked: hasKeys && preview.source === 'PuTTY' });
     sync();
     const filePassword = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });
     let result = null;
@@ -282,6 +306,8 @@ const Sidebar = (() => {
       cancelValue: false,
       body: [el('div', { class: 'inline' }, el('button', { type: 'button', text: 'Select all', onclick: () => all(true) }),
         el('button', { type: 'button', text: 'Select none', onclick: () => all(false) }), count), list,
+      hasKeys ? el('label', { class: 'check' }, includeKeys, el('span', { text: 'Also import key files and legacy settings' })) : null,
+      hasKeys ? el('p', { class: 'hint', text: 'Without this, servers that sign in with a key file will ask for a password instead.' }) : null,
       askPassword ? el('label', {}, el('span', { text: 'File password' }), secretField(filePassword)) : null],
       buttons: [{ label: 'Cancel', value: false },
         askPassword ? { label: 'Import without passwords', value: 'plain' } : null,
@@ -291,7 +317,7 @@ const Sidebar = (() => {
         const withPasswords = askPassword && value === true;
         if (withPasswords && !filePassword.value) return 'Enter the file password, or choose Import without passwords.';
         const indexes = boxes.map((b, n) => (b.checked ? n : -1)).filter((n) => n >= 0);
-        result = await api.importApply(preview.token, indexes, withPasswords ? filePassword.value : null);
+        result = await api.importApply(preview.token, indexes, withPasswords ? filePassword.value : null, includeKeys.checked);
         return null;
       },
     }).promise;

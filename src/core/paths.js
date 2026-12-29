@@ -6,6 +6,20 @@ const posix = nodePath.posix;
 
 const RESERVED = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
 
+/*
+ * Would Windows go to another computer to open this path? \\?\X:\ and \\.\X:\ are drives of
+ * this one, unless ".." leads out of them. \??\ is another spelling of \\?\.
+ */
+function isNetworkPath(path, platform = process.platform) {
+  if (platform !== 'win32') return false;
+  const p = String(path).replace(/\//g, '\\');
+  if (!p.startsWith('\\\\') && !p.startsWith('\\??\\')) return false;
+  return !/^(\\\\[?.]|\\\?\?)\\[A-Za-z]:\\/.test(p) || p.split('\\').includes('..');
+}
+/* The computer such a path points at, for the question about it. */
+const networkHost = (path) => String(path).replace(/\//g, '\\')
+  .replace(/^(?:(?:\\\\[?.]|\\\?\?)\\(?:UNC\\)?|\\\\)/i, '').split('\\')[0];
+
 /* Turn an untrusted remote file name into a name that is safe to create on Windows. */
 function safeLocalName(name) {
   let s = String(name).replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, '_').replace(/[. ]+$/, '');
@@ -57,4 +71,4 @@ function cdCommand(path) {
   return `cd ${quote(path)}\r`;
 }
 
-module.exports = { posix, safeLocalName, insideDir, isEntryName, joinRemote, cdCommand, quote, commandPath };
+module.exports = { posix, safeLocalName, insideDir, isEntryName, joinRemote, cdCommand, quote, commandPath, isNetworkPath, networkHost };

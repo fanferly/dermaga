@@ -210,9 +210,11 @@ body:has(#app.local) #transfers { max-height: 20vh; }
 #transfer-summary { flex: 1; color: var(--muted); }
 #transfer-list { overflow: auto; }
 #transfers.collapsed #transfer-list { display: none; }
-.transfer { display: grid; grid-template-columns: 14px minmax(100px, 2fr) minmax(60px, 1fr) minmax(80px, 2fr) 110px 76px minmax(120px, 2fr) 64px; gap: 10px; align-items: center; padding: 2px 10px; height: 28px; }
+.transfer { display: grid; grid-template-columns: 14px minmax(100px, 2fr) minmax(60px, 1fr) minmax(80px, 2fr) 110px 76px minmax(120px, 2fr) 64px 64px; gap: 10px; align-items: center; padding: 2px 10px; height: 28px; }
 .transfer > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transfer .server, .transfer .bytes, .transfer .speed { color: var(--muted); font-size: 12px; }
+.transfer .label, .transfer .server { unicode-bidi: isolate; }
+.transfer .bytes, .transfer .speed { font-variant-numeric: tabular-nums; }
 .transfer button { padding: 1px 8px; font-size: 12px; }
 .transfer.failed .state, .transfer.incomplete .state { color: #ff8fab; }
 .transfer.done .state { color: #5fd38a; }
@@ -258,19 +260,28 @@ pre { background: var(--night); border-radius: 6px; padding: 8px; margin: 0; max
 dialog label.import-row { display: grid; grid-template-columns: 16px minmax(0, 1.6fr) minmax(0, 1fr) 84px; flex-direction: row; align-items: center; gap: 8px; padding: 4px 10px; }
 dialog label.import-row > span { color: var(--ink); font-size: 13px; }
 dialog label.import-row > .target, dialog label.import-row > .tag { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-row span { unicode-bidi: isolate; }
+dialog label.import-row > .details { grid-column: 2 / -1; display: flex; flex-wrap: wrap; column-gap: 14px; min-width: 0; color: var(--muted); font-size: 12px; }
+.import-row .details > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-row .details > .warn { color: #ff8fab; }
+.from-server { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.from-server p { margin: 0; }
+.from-server label > span { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .about { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .about strong { font-size: 18px; margin-top: 6px; }
 .about span { color: var(--muted); }
 .about .legal { max-width: 320px; margin-top: 8px; font-size: 12px; text-align: center; }
 
-#menu { position: fixed; z-index: 20; min-width: 190px; background: #22252c; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
-#menu button { display: flex; justify-content: space-between; gap: 24px; width: 100%; background: transparent; border: 0; text-align: left; }
+#menu { position: fixed; z-index: 20; max-height: calc(100vh - 8px); overflow-y: auto; min-width: 190px; background: #22252c; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+#menu button { scroll-margin-block: 5px; display: flex; justify-content: space-between; gap: 24px; width: 100%; background: transparent; border: 0; text-align: left; }
 #menu button:hover:not(:disabled) { background: rgba(56,182,224,.25); }
 #menu button.danger { color: #ff8fab; }
 #menu kbd { font: inherit; color: var(--muted); }
 #menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
-#toasts { position: fixed; z-index: 30; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+#toasts { position: fixed; z-index: 30; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 420px; overflow-y: auto; }
+#toasts > * { flex: none; }
+.toast-more { align-self: flex-end; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
 .toast { display: flex; gap: 8px; align-items: flex-start; background: #22252c; border: 1px solid var(--line); border-left: 3px solid var(--spark); border-radius: 10px; padding: 8px 8px 8px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); user-select: text; overflow-wrap: anywhere; }
 .toast.error { border-left-color: var(--rose); }
 .toast span { flex: 1; min-width: 0; }

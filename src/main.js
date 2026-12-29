@@ -17,7 +17,7 @@ const updates = require('./core/updates');
 const startup = require('./core/startup');
 const { TransferQueue } = require('./core/transfers');
 const files = require('./core/files');
-const { cdCommand, isEntryName, joinRemote } = require('./core/paths');
+const { cdCommand, isEntryName, isNetworkPath, joinRemote } = require('./core/paths');
 const importers = require('./core/importers');
 const exchange = require('./core/exchange');
 const { createLocal } = require('./core/localfs');
@@ -120,12 +120,19 @@ function cancelPrompts(tabId, kinds) {
 }
 
 /* ---------- sessions ---------- */
+/* Key files on other computers that the user allowed. Only this process writes the list. */
+const allowedKeys = () => [].concat(store.settings().networkKeys || []);
+const networkKeys = {
+  has: (file) => allowedKeys().includes(file),
+  add: (file) => store.setSettings({ networkKeys: [...allowedKeys().filter((p) => p !== file), file] }),
+};
+
 function openTab(serverId) {
   const server = store.getServer(str(serverId, 64));
   if (!server) throw new Error('Server not found');
   const id = newId();
   const { Session } = sessions();
-  const session = new Session({ server, hostkeys, secrets, wsl, prompt: (kind, data) => prompt(id, kind, data) });
+  const session = new Session({ server, hostkeys, secrets, wsl, networkKeys, prompt: (kind, data) => prompt(id, kind, data) });
   const queue = new TransferQueue(() => session.sftp());
   queue.on('update', (jobs) => send('transfer:update', id, jobs));
   addTab({ id, serverId: server.id, session, queue });
@@ -183,7 +190,7 @@ function addTab(t) {
   session.on('status', (status, message) => {
     flush();
     /* Sign-in questions are moot once the connection has ended. */
-    if (status === 'closed' || status === 'error') cancelPrompts(id, ['username', 'password', 'passphrase', 'keyboard', 'hostkey', 'wsl-install']);
+    if (status === 'closed' || status === 'error') cancelPrompts(id, ['username', 'password', 'passphrase', 'keyboard', 'hostkey', 'network-key', 'wsl-install']);
     send('session:status', id, status, message);
   });
   tabs.set(id, t);
@@ -239,7 +246,9 @@ function regQuery() {
 }
 
 function preview(source, parsed) {
-  const items = importers.markDuplicates(parsed.items, store.list().servers);
+  /* The window is told which key files are refused; the refusal itself is at import:apply. */
+  const items = importers.markDuplicates(parsed.items, store.list().servers)
+    .map((item) => (item.keyPath && isNetworkPath(item.keyPath) ? { ...item, networkKey: true } : item));
   pendingImport = { token: newId(), items };
   return { token: pendingImport.token, source, skipped: parsed.skipped, items };
 }
@@ -290,7 +299,8 @@ function registerIpc() {
     if (!source) throw new Error('Server not found');
     const copy = store.saveServer({ ...source, id: undefined, name: `${source.name} (copy)`.slice(0, 200) });
     secrets.copy(source.id, copy.id);
-    return copy.id;
+    /* The window says which saved secrets went along. */
+    return { id: copy.id, ...secrets.has(copy.id) };
   });
   handle('folder:save', (f) => store.saveFolder({
     id: obj(f).id ? str(f.id, 64) : undefined,
@@ -301,8 +311,11 @@ function registerIpc() {
   handle('settings:set', (patch) => {
     const rest = { ...obj(patch) };
     /* Folders and programs are only ever set by this process. */
-    for (const k of ['lastDownloadDir', 'lastLocalDir', 'localDirs', 'editor', 'editorPath', 'lastUpdateCheck', 'skippedVersion', 'lastUpdateDir', 'lastShell']) delete rest[k];
-    return store.setSettings(rest);
+    for (const k of ['lastDownloadDir', 'lastLocalDir', 'localDirs', 'editor', 'editorPath', 'lastUpdateCheck', 'skippedVersion', 'lastUpdateDir', 'lastShell', 'networkKeys']) delete rest[k];
+    const before = store.settings().updatePrereleases;
+    const settings = store.setSettings(rest);
+    if (settings.updatePrereleases !== before) forgetUpdate();
+    return settings;
   });
   handle('dialog:keyfile', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Select private key file', properties: ['openFile', 'showHiddenFiles'] });
@@ -349,13 +362,17 @@ function registerIpc() {
     pendingImport.parsed = parsed;
     return { ...shown, hasSecrets: !!parsed.envelope };
   });
-  /* filePassword: a string to restore the passwords of a Dermaga file, or null to import without. */
-  handle('import:apply', async (token, indexes, filePassword) => {
+  /*
+   * filePassword: a string to restore the passwords of a Dermaga file, or null to import without.
+   * includeKeys: true when the user allowed the key files and legacy settings of the source.
+   */
+  handle('import:apply', async (token, indexes, filePassword, includeKeys) => {
     const expired = () => !pendingImport || pendingImport.token !== token;
     if (expired() || !Array.isArray(indexes)) throw new Error('The import preview has expired');
     const pending = pendingImport;
     if (pending.busy) throw new Error('The import is already running');
-    const items = [...new Set(indexes)].map((i) => pending.items[i]).filter(Boolean);
+    const items = [...new Set(indexes)].map((i) => pending.items[i]).filter(Boolean)
+      .map((item) => importers.restrictImport(item, includeKeys === true));
     if (!pending.parsed) {
       pendingImport = null;
       return { servers: store.importServers(items).length, passwords: 0 };
@@ -442,7 +459,11 @@ function registerIpc() {
   handle('files:chmod', async (id, dir, list, mode) => files.chmod(await tab(id).session.sftp(), remoteDir(dir), names(list), mode));
 
   const conflict = (t) => (name, target, info) => prompt(t.id, 'conflict', { name, path: target, info });
-  const upload = (t, dir, paths) => t.queue.addUploads(paths, dir, conflict(t));
+  const links = (t, dir) => async (data) => {
+    const answer = await prompt(t.id, 'links', { dir, ...data });
+    return answer === 'skip' || answer === 'follow' ? answer : null;
+  };
+  const upload = (t, dir, paths) => t.queue.addUploads(paths, dir, conflict(t), links(t, 'up'));
   handle('transfer:upload-dialog', async (id, dir, kind) => {
     const t = tab(id);
     remoteDir(dir);
@@ -467,7 +488,7 @@ function registerIpc() {
     });
     if (r.canceled) return;
     store.setSettings({ lastDownloadDir: r.filePaths[0] });
-    await t.queue.addDownloads(dir, list, r.filePaths[0], conflict(t));
+    await t.queue.addDownloads(dir, list, r.filePaths[0], conflict(t), links(t, 'down'));
   });
   /* Between the two panels: the window names entries of folders, never contents. */
   handle('transfer:upload-local', async (id, remote, localDir, list) => {
@@ -477,7 +498,7 @@ function registerIpc() {
     const t = tab(id);
     const target = local.check(str(localDir));
     if (!(await fs.promises.stat(target).catch(() => null))?.isDirectory()) throw new Error('The local folder is no longer there.');
-    await t.queue.addDownloads(remoteDir(remote), names(list), target, conflict(t));
+    await t.queue.addDownloads(remoteDir(remote), names(list), target, conflict(t), links(t, 'down'));
   });
 
   registerLocalIpc();
@@ -692,6 +713,13 @@ const UPDATE_DELAY = 2000;
 let updater = null;
 let found = null;
 let installing = false;
+/* Counts changes of the release channel, so that an answer for the old one is not used. */
+let channel = 0;
+
+function forgetUpdate() {
+  channel++;
+  if (!installing) found = null;
+}
 
 /* Electron's own network stack, which follows the proxy settings of the system. */
 function netFetch(url, { headers, signal }) {
@@ -736,8 +764,10 @@ const updateView = () => (found ? { version: found.version, notes: found.notes, 
 
 async function checkForUpdate(manual) {
   store.setSettings({ lastUpdateCheck: Date.now() });
+  const asked = channel;
   try {
-    const release = await getUpdater().check();
+    const release = await getUpdater().check({ prereleases: store.settings().updatePrereleases });
+    if (asked !== channel) return checkForUpdate(manual);
     if (!installing) found = release;
   } catch (e) {
     /* Without the button nothing is said: offline is a normal state. */
@@ -784,6 +814,8 @@ function installerSpawn(file, args, options) {
 async function installUpdate() {
   if (!found) throw new Error('No update was found');
   if (installing) return 'busy';
+  /* Kept, so that a change of channel meanwhile does not pull it away. */
+  const release = found;
   if (!updateView().installable) {
     await shell.openExternal(updates.releaseUrl(found.version));
     return 'opened';
@@ -793,7 +825,7 @@ async function installUpdate() {
   let closing = false;
   try {
     let shown = -1;
-    download = await getUpdater().download(found, {
+    download = await getUpdater().download(release, {
       created: (dir) => store.setSettings({ lastUpdateDir: dir }),
       progress: (done, total) => {
         const percent = Math.floor((done / total) * 100);
@@ -803,7 +835,7 @@ async function installUpdate() {
     if (!win || asking) return 'cancelled';
     asking = true;
     try {
-      if (!(await mayQuit(`Quit ${app.getName()} and install ${found.version}?`, 'Quit and install'))) return 'cancelled';
+      if (!(await mayQuit(`Quit ${app.getName()} and install ${release.version}?`, 'Quit and install'))) return 'cancelled';
       closing = true;
       await shutDown();
     } finally {
