@@ -297,12 +297,17 @@ const Files = (() => {
 
   /* The "…" menu: what has no button of its own, and the buttons that did not fit. */
   async function moreMenu(button) {
+    const t = tab;
+    const marks = t?.serverId ? await Panel.bookmarkItems(t.id, t.files?.loaded ? t.files.path : null, go) : [];
+    /* Another tab may have come to the front while the list was read. */
+    if (t !== tab) return;
     const ready = tab?.status === 'connected' && !!tab.files?.loaded;
     const spill = Panel.overflow($('#panel .panel-tools'));
     const at = button.getBoundingClientRect();
     popupMenu(at.left, at.bottom + 4, [
       ...spill, ...(spill.length ? [null] : []),
       { label: 'Hidden files', checked: !!App.settings.showHidden, run: () => act('hidden') },
+      { label: 'Bookmarks', disabled: !marks.length, submenu: marks },
       { label: 'Open in terminal', disabled: !ready, run: () => act('cd') },
       { label: 'Select all', key: 'Ctrl+A', disabled: !ready, run: () => { list.selectAll(); $('#filelist').focus(); } },
       { label: 'Properties…', key: 'Alt+Enter', disabled: !propertyTarget(), run: () => act('properties') },

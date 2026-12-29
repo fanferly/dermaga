@@ -126,7 +126,7 @@ module.exports = async (ctx) => {
 
   await step('the "…" menu: hidden files, select all; the upload dialogs are in it', async () => {
     await page().click('#panel [data-act=more]');
-    assert.deepStrictEqual(await page().locator('#menu .menu-label').allInnerTexts(), ['Hidden files', 'Open in terminal', 'Select all', 'Properties…', 'Upload files…', 'Upload folders…', 'Collapse files']);
+    assert.deepStrictEqual(await page().locator('#menu .menu-label').allInnerTexts(), ['Hidden files', 'Bookmarks', 'Open in terminal', 'Select all', 'Properties…', 'Upload files…', 'Upload folders…', 'Collapse files']);
     await page().getByRole('menuitemcheckbox', { name: 'Hidden files' }).click();
     await remoteRow('.hidden').waitFor();
     await page().click('#panel [data-act=more]');
@@ -400,5 +400,38 @@ module.exports = async (ctx) => {
     await page().getByRole('menuitem', { name: 'Properties…' }).click();
     assert.strictEqual(await value('Name'), 'panels');
     await dialogButton('Close').click();
+  });
+
+  await step('bookmarks: per server and for This PC, with recent folders', async () => {
+    const serverMarks = async () => {
+      await page().click('#panel [data-act=more]');
+      await page().getByRole('menuitem', { name: 'Bookmarks' }).click();
+    };
+    const sub = () => page().locator('.submenu .menu-label').allInnerTexts();
+    await goto('#path', `${remote}/config`);
+    await serverMarks();
+    assert.ok((await sub()).some((label) => label.endsWith('/home/panels')), 'recent');
+    await page().locator('.submenu [role=menuitem]', { hasText: 'Add this folder' }).click();
+    await until(() => settings().bookmarks?.s1?.[0] === `${remote}/config`, 'saved');
+    await goto('#path', remote);
+    await serverMarks();
+    await shot('p2-bookmarks');
+    await page().locator('.submenu [role=menuitem][title$="/config"]').first().click();
+    await remoteRow('app.conf').waitFor();
+    await page().click('#local-places');
+    await page().getByRole('menuitem', { name: 'Add this folder' }).click();
+    await until(() => settings().bookmarks?.['@local']?.[0] === pc, 'saved for this PC');
+    await goto('#local-path', path.join(pc, 'assets'));
+    await page().click('#local-places');
+    assert.ok((await page().locator('#menu .menu-label').allInnerTexts()).includes('Desktop'));
+    await page().locator(`#menu [role=menuitem][title="${pc}"]`).click();
+    await localRow('server.js').waitFor();
+    await serverMarks();
+    await page().locator('.submenu [role=menuitem]', { hasText: 'Remove bookmarks…' }).click();
+    await page().locator('.bookmark-list button').click();
+    await until(() => !settings().bookmarks.s1, 'removed');
+    await dialogButton('Close').click();
+    await assert.rejects(page().evaluate(() => window.dermaga.addBookmark(null, 'relative')), /full path/);
+    await assert.rejects(page().evaluate(() => window.dermaga.addBookmark('nope', '/x')), /tab is closed/);
   });
 };

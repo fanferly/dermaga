@@ -154,5 +154,42 @@ const Panel = (() => {
     return undefined;
   }
 
-  return { dragImage, dragHint, clean, head, fit, fitAll, overflow, crumbs, pathRow };
+  /* A long path keeps its end, where the folders differ. */
+  const shortPath = (p) => {
+    const text = clean(p);
+    return text.length > 42 ? `…${[...text].slice(-40).join('')}` : text;
+  };
+
+  /*
+   * The menu entries for bookmarks. owner: the tab id of a server, or null for this PC.
+   * here: the folder that is shown, or null. go(path) opens one.
+   */
+  async function bookmarkItems(owner, here, go) {
+    const { bookmarks, recent } = await api.bookmarks(owner).catch((e) => { toast(e.message); return { bookmarks: [], recent: [] }; });
+    const entry = (path) => ({ label: shortPath(path), title: clean(path), run: () => go(path) });
+    return [
+      ...(bookmarks.length ? [{ heading: 'Bookmarks' }, ...bookmarks.map(entry)] : []),
+      ...(recent.length ? [{ heading: 'Recent' }, ...recent.map(entry)] : []),
+      ...(bookmarks.length || recent.length ? [null] : []),
+      { label: 'Add this folder', disabled: !here || bookmarks.includes(here), run: () => guard(api.addBookmark(owner, here)) },
+      ...(bookmarks.length ? [{ label: 'Remove bookmarks…', run: () => removeDialog(owner, bookmarks) }] : []),
+    ];
+  }
+
+  function removeDialog(owner, bookmarks) {
+    const list = el('ul', { class: 'bookmark-list' }, bookmarks.map((path) => {
+      const remove = el('button', { type: 'button', text: 'Remove', 'aria-label': `Remove ${clean(path)}` });
+      const row = el('li', {}, el('span', { text: clean(path) }), remove);
+      remove.addEventListener('click', async () => {
+        await guard(api.removeBookmark(owner, path));
+        const next = row.nextElementSibling || row.previousElementSibling;
+        row.remove();
+        (next ? $('button', next) : $('dialog[open] button[type=submit]'))?.focus();
+      });
+      return row;
+    }));
+    modal({ title: 'Remove bookmarks', wide: true, body: [list], focus: 'primary', cancelValue: true, buttons: [{ label: 'Close', value: true, primary: true }] });
+  }
+
+  return { bookmarkItems, shortPath, dragImage, dragHint, clean, head, fit, fitAll, overflow, crumbs, pathRow };
 })();

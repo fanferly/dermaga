@@ -65,6 +65,9 @@ contextBridge.exposeInMainWorld('dermaga', {
   deleteFiles: call('files:delete'),
   chmodFiles: call('files:chmod'),
 
+  bookmarks: call('bookmarks:get'),
+  addBookmark: call('bookmarks:add'),
+  removeBookmark: call('bookmarks:remove'),
   fileInfo: call('props:info'),
   folderSize: call('props:size'),
   fileHash: call('props:hash'),

@@ -161,3 +161,31 @@ test('size and checksum on this computer', { skip: LINUX }, async () => {
   await assert.rejects(local.hash(dir, 'data.bin', stop.signal, () => stop.abort()), (e) => e.cancelled === true);
   await assert.rejects(local.measure(dir, 'a', stop.signal), (e) => e.cancelled === true);
 });
+
+test('bookmarks and recent folders are kept with limits, and go with their server', () => {
+  const dir = tmp();
+  const store = createStore(dir);
+  const one = store.saveServer({ name: 'a', host: 'h', port: 22, username: 'u', auth: 'password' });
+  for (let i = 0; i < 8; i++) store.addRecent(one.id, `/r/${i}`);
+  store.addRecent(one.id, '/r/5');
+  assert.deepStrictEqual(store.places(one.id).recent, ['/r/5', '/r/7', '/r/6', '/r/4', '/r/3']);
+  for (let i = 0; i < 50; i++) store.addBookmark(one.id, `/b/${i}`);
+  store.addBookmark(one.id, '/b/0');
+  assert.strictEqual(store.places(one.id).bookmarks.length, 50);
+  assert.throws(() => store.addBookmark(one.id, '/b/50'), /no room/);
+  for (const key of ['@local', 'k2', 'k3']) for (let i = 0; i < 50; i++) store.addBookmark(key, `/b/${i}`);
+  assert.throws(() => store.addBookmark('k4', '/b'), /no room/);
+  store.removeBookmark('k2', '/b/0');
+  store.addBookmark('k4', '/b');
+  for (const bad of ['', 'x\0y', 'a'.repeat(5000), 5]) assert.throws(() => store.addBookmark('k5', bad), /cannot be bookmarked/);
+  /* The window cannot write them by way of the settings, and they are not exported. */
+  store.setSettings({ bookmarks: { evil: ['/x'] }, recent: { evil: ['/x'] } });
+  assert.deepStrictEqual(createStore(dir).places('evil'), { bookmarks: [], recent: [] });
+  assert.ok(!JSON.stringify(store.list()).includes('/b/1'));
+  assert.deepStrictEqual(createStore(dir).places(one.id), store.places(one.id));
+  store.removeServer(one.id);
+  assert.deepStrictEqual(createStore(dir).places(one.id), { bookmarks: [], recent: [] });
+  assert.strictEqual(createStore(dir).places('@local').bookmarks.length, 50);
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{"bookmarks":{"__proto__":["/a"],"ok":[1,"/a","/a"],"bad key":["/a"]},"recent":[]}');
+  assert.deepStrictEqual(createStore(dir).settings().bookmarks, { ok: ['/a'] });
+});

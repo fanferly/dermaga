@@ -185,7 +185,7 @@ module.exports = async (ctx) => {
   await step('local panel: drives, shortcuts, breadcrumbs, sort, hidden, path errors', async () => {
     assert.deepStrictEqual(await page().locator('#local-drive option').allInnerTexts(), ['/']);
     await page().click('#local-places');
-    assert.deepStrictEqual(await page().getByRole('menuitem').allInnerTexts(), ['Desktop', 'Documents', 'Downloads']);
+    assert.deepStrictEqual(await page().getByRole('menuitem').allInnerTexts(), ['Desktop', 'Documents', 'Downloads', 'Add this folder']);
     await page().keyboard.press('Escape');
     const hiddenFiles = async () => {
       await page().click('[data-local=more]');

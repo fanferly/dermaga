@@ -125,11 +125,27 @@ function cleanColumns(input) {
   return out;
 }
 
+/* Folders kept for quick return, per server and for this computer ("@local"). */
+const MAX_BOOKMARKS = 50;
+const MAX_ALL_BOOKMARKS = 200;
+const MAX_RECENT = 5;
+const isKeptPath = (p) => typeof p === 'string' && p !== '' && p.length <= 4096 && !p.includes('\0');
+function cleanPlaces(input, max) {
+  const out = {};
+  if (!isObject(input)) return out;
+  for (const [key, list] of Object.entries(input)) {
+    if (!/^(@local|[A-Za-z0-9_-]{1,64})$/.test(key) || key === '__proto__' || !Array.isArray(list)) continue;
+    const paths = [...new Set(list.filter(isKeptPath))].slice(0, max);
+    if (paths.length) out[key] = paths;
+  }
+  return out;
+}
+
 const EDITOR_CHOICES = ['auto', 'notepad++', 'notepad', 'gedit', 'gnome-text-editor', 'kate', 'mousepad', 'code', 'custom'];
 const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 260, panelWidth: 380, panelOpen: true, showHidden: false, followTerminal: true, lastDownloadDir: '',
   localOpen: false, localShowHidden: false, localSplit: 0.5, termHeight: 260, lastLocalDir: '', localDirs: {}, editor: 'auto', editorPath: '',
   sidebarCollapsed: false, updateCheck: true, lastUpdateCheck: 0, skippedVersion: '', lastUpdateDir: '',
-  lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [], columns: {} };
+  lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [], columns: {}, bookmarks: {}, recent: {} };
 
 function createStore(dir, notify) {
   const serversFile = path.join(dir, 'servers.json');
@@ -138,6 +154,16 @@ function createStore(dir, notify) {
     (v) => isObject(v) && Array.isArray(v.folders) && Array.isArray(v.servers) && v.folders.every(isObject) && v.servers.every(isObject), notify);
   const settings = { ...DEFAULT_SETTINGS, ...readJson(settingsFile, {}, isObject, notify) };
   settings.columns = cleanColumns(settings.columns);
+  settings.bookmarks = cleanPlaces(settings.bookmarks, MAX_BOOKMARKS);
+  settings.recent = cleanPlaces(settings.recent, MAX_RECENT);
+  const writeSettings = () => writeJson(settingsFile, settings);
+  const kept = (map, key) => (Object.hasOwn(map, key) ? map[key] : []);
+  /* What was kept for a server goes with it. */
+  const forget = (ids) => {
+    if (!ids.some((id) => Object.hasOwn(settings.bookmarks, id) || Object.hasOwn(settings.recent, id))) return;
+    for (const id of ids) { delete settings.bookmarks[id]; delete settings.recent[id]; }
+    writeSettings();
+  };
   const save = () => writeJson(serversFile, data);
   const folderExists = (id) => data.folders.some((f) => f.id === id);
   const getServer = (id) => data.servers.find((s) => s.id === id);
@@ -191,11 +217,13 @@ function createStore(dir, notify) {
     removeServer(id) {
       data.servers = data.servers.filter((s) => s.id !== id);
       save();
+      forget([id]);
     },
     removeServers(ids) {
       const gone = new Set(ids);
       data.servers = data.servers.filter((s) => !gone.has(s.id));
       save();
+      forget([...gone]);
     },
     setFavorite(id, on) {
       const s = getServer(id);
@@ -308,6 +336,28 @@ function createStore(dir, notify) {
         }
       }
       return added;
+    },
+    places: (key) => ({ bookmarks: [...kept(settings.bookmarks, key)], recent: [...kept(settings.recent, key)] }),
+    addBookmark(key, folder) {
+      const list = kept(settings.bookmarks, key);
+      if (!isKeptPath(folder)) throw new Error('This folder cannot be bookmarked');
+      if (list.includes(folder)) return;
+      const all = Object.values(settings.bookmarks).reduce((sum, l) => sum + l.length, 0);
+      if (list.length >= MAX_BOOKMARKS || all >= MAX_ALL_BOOKMARKS) throw new Error('There is no room for more bookmarks. Remove some first.');
+      settings.bookmarks = { ...settings.bookmarks, [key]: [...list, folder] };
+      writeSettings();
+    },
+    removeBookmark(key, folder) {
+      const list = kept(settings.bookmarks, key).filter((p) => p !== folder);
+      settings.bookmarks = { ...settings.bookmarks, [key]: list };
+      if (!list.length) delete settings.bookmarks[key];
+      writeSettings();
+    },
+    addRecent(key, folder) {
+      const list = kept(settings.recent, key);
+      if (!isKeptPath(folder) || list[0] === folder) return;
+      settings.recent = { ...settings.recent, [key]: [folder, ...list.filter((p) => p !== folder)].slice(0, MAX_RECENT) };
+      writeSettings();
     },
     settings: () => ({ ...settings }),
     setSettings(patch) {

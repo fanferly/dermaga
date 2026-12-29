@@ -577,7 +577,9 @@ function registerIpc() {
       resolved = await files.resolveDir(sftp, '.');
     }
     const links = options !== undefined && obj(options).links === true;
-    return { path: resolved, entries: await files.list(sftp, resolved, { links }), links };
+    const entries = await files.list(sftp, resolved, { links });
+    if (tab(id).serverId) store.addRecent(tab(id).serverId, resolved);
+    return { path: resolved, entries, links };
   });
   handle('files:mkdir', async (id, dir, name) => files.mkdir(await tab(id).session.sftp(), remoteDir(dir), str(name, 255)));
   handle('files:rename', async (id, dir, from, to) => files.rename(await tab(id).session.sftp(), remoteDir(dir), str(from), str(to, 255)));
@@ -627,6 +629,7 @@ function registerIpc() {
     await t.queue.addDownloads(remoteDir(remote), names(list), target, conflict(t), links(t, 'down'));
   });
 
+  registerBookmarkIpc();
   registerPropertiesIpc();
   registerProbeIpc();
   registerLocalIpc();
@@ -644,6 +647,24 @@ function registerIpc() {
   });
   handle('clipboard:read', () => clipboard.readText());
   listen('clipboard:write', (text) => { if (typeof text === 'string' && text) clipboard.writeText(text); });
+}
+
+/* ---------- bookmarks ---------- */
+/* Of a server tab when one is named, otherwise of this computer. */
+function registerBookmarkIpc() {
+  const where = (id, folder) => {
+    if (id === null) return { key: '@local', folder: folder === undefined ? undefined : local.check(str(folder, 32000)) };
+    const { serverId } = tab(id);
+    if (!serverId) throw new Error('Invalid argument');
+    return { key: serverId, folder: folder === undefined ? undefined : remoteDir(folder) };
+  };
+  handle('bookmarks:get', (id) => store.places(where(id).key));
+  handle('bookmarks:add', (id, folder) => {
+    const at = where(id, str(folder, 32000));
+    store.addBookmark(at.key, at.folder);
+  });
+  /* Not checked as a folder: one that is kept is only ever taken off the list. */
+  handle('bookmarks:remove', (id, folder) => store.removeBookmark(where(id).key, str(folder, 32000)));
 }
 
 /* ---------- properties: size and checksum on request ---------- */

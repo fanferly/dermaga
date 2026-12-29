@@ -157,7 +157,10 @@ const Local = (() => {
     syncDrive();
   }
 
-  function placesMenu(button) {
+  async function placesMenu(button) {
+    const owner = tab;
+    const marks = await Panel.bookmarkItems(null, state().loaded ? state().path : null, (p) => go(p));
+    if (owner !== tab) return;
     /* A button that did not fit has no place of its own. */
     const at = button.getClientRects().length ? button : $('#localpanel [data-local=more]');
     const box = at.getBoundingClientRect();
@@ -165,7 +168,7 @@ const Local = (() => {
     /* Opened only when asked for: it starts the distribution. */
     const distro = tab?.shell?.kind === 'wsl' && windows() ? tab.shell.id.slice('wsl:'.length) : '';
     if (distro) places.push({ label: `Home folders of ${distro}`, run: () => go(`\\\\wsl.localhost\\${distro}\\home`, { typed: true }) });
-    popupMenu(box.left, box.bottom + 4, places, { from: at });
+    popupMenu(box.left, box.bottom + 4, [...places, ...(places.length ? [null] : []), ...marks], { from: at });
   }
 
   function moreMenu(button) {
