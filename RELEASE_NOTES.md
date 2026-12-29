@@ -11,6 +11,7 @@ New in 0.5.1:
 - **Duplicate** says when a saved password or passphrase was copied too.
 - **Transfers** stay in the order they were added, with separate Cancel and Retry buttons and a steadier speed.
 - Long context menus scroll; messages in the corner are stacked, counted and kept above the bottom bars.
+- New icon.
 - Releases now have build provenance attestations and a CycloneDX component list; see SECURITY.md.
 
 Downloads:
