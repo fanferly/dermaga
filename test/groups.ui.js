@@ -141,15 +141,15 @@ module.exports = async (ctx) => {
     assert.deepStrictEqual((await page().locator('#menu .menu-label').allInnerTexts()), ['Connect all', 'Move to group', 'Export selected…', 'Delete…']);
     await item('Move to group').hover();
     assert.deepStrictEqual(await page().locator('.submenu .menu-label').allInnerTexts(), ['Lab', 'Bench', 'Production', 'Staging', 'New group…', 'No group']);
+    const closeMenus = async () => { while (await page().locator('#menu:visible, .submenu:visible').count()) await page().keyboard.press('Escape'); };
     await both('multi-menu', async () => {
-      await page().keyboard.press('Escape');
-      await page().keyboard.press('Escape');
-      await row('nas-home').click({ modifiers: ['Control'] });
-      await row('nas-home').click({ modifiers: ['Control'] });
-      await row('nas-home').click({ modifiers: ['Control'] });
+      await closeMenus();
+      await row('db-staging').click();
+      for (const name of ['web-staging', 'nas-home']) await row(name).click({ modifiers: ['Control'] });
       await row('nas-home').click({ button: 'right' });
+      assert.strictEqual(await page().locator('#menu .menu-heading').innerText(), '3 servers selected');
       await item('Move to group').hover();
-      return async () => { await page().keyboard.press('Escape'); await page().keyboard.press('Escape'); await row('nas-home').click({ modifiers: ['Control'] }); };
+      return closeMenus;
     });
 
     /* Export selected: those servers and their groups only. */

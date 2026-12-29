@@ -329,7 +329,8 @@ dialog.server-form h2 { font-size: 17px; margin-bottom: 16px; }
 .test-status .stop { padding: 2px 10px; height: 28px; font-size: 12px; }
 .browse { display: flex; flex-direction: column; gap: 8px; }
 .browse .inline { flex-wrap: nowrap; }
-.browse-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--night); border-radius: 6px; padding: 5px 8px; user-select: text; }
+/* A long path loses its start, not the folder you are in. */
+.browse-path { direction: rtl; text-align: left; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--night); border-radius: 6px; padding: 5px 8px; user-select: text; }
 .browse-list { height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
 .browse-list button { display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; background: transparent; border: 0; text-align: left; }
 .browse-list .icon-svg { color: var(--muted); }

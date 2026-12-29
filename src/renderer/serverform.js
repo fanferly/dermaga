@@ -37,7 +37,7 @@ const ServerForm = (() => {
     function show(listed) {
       current = listed.path;
       home = listed.home;
-      where.textContent = current;
+      where.replaceChildren(el('bdi', { dir: 'ltr', text: current }));
       where.title = current;
       up.disabled = current === '/';
       toHome.disabled = false;
