@@ -504,4 +504,29 @@ module.exports = async (ctx) => {
     await until(async () => fs.existsSync(got) && fs.statSync(got).mtimeMs === PAST * 1000, 'downloaded with its date');
     assert.strictEqual(fs.statSync(got).mode & 0o111, 0);
   });
+
+  await step('twenty thousand entries: only the rows in view exist, and sorting and scrolling stay quick', async () => {
+    const huge = path.join(remote, 'huge');
+    fs.mkdirSync(huge);
+    for (let i = 0; i < 20000; i++) fs.writeFileSync(path.join(huge, `entry-with-a-fairly-long-name-${String(i).padStart(5, '0')}.log`), '');
+    server.own(huge);
+    let start = Date.now();
+    await goto('#path', huge);
+    await until(async () => (await page().locator('#filecount').innerText()).startsWith('20000 items'), 'listed', 60000);
+    const listed = Date.now() - start;
+    assert.ok((await page().locator('#filelist .file').count()) < 100);
+    start = Date.now();
+    await page().click('#columns .col[data-col=name] button');
+    await until(async () => (await page().locator('#filelist .file .label').first().textContent()).includes('19999'), 'sorted');
+    const sorted = Date.now() - start;
+    await page().locator('#filelist').focus();
+    start = Date.now();
+    await page().keyboard.press('End');
+    await until(async () => (await page().locator('#filelist .file .label').last().textContent()).includes('00000'), 'scrolled');
+    const scrolled = Date.now() - start;
+    console.log(`     20000 entries: listed ${listed} ms, sorted ${sorted} ms, to the end ${scrolled} ms`);
+    assert.ok(sorted < 3000 && scrolled < 2000, `${sorted} ${scrolled}`);
+    await page().click('#columns .col[data-col=name] button');
+    await goto('#path', remote);
+  });
 };
