@@ -414,7 +414,6 @@ function registerIpc() {
     scheduleUpdates();
   });
   handle('startup:info', startupInfo);
-  handle('app:whats-new', () => shell.openExternal(updates.releaseUrl(app.getVersion())));
   handle('hostkeys:list', () => hostkeys.list());
   /* Only the very entry the window showed: the server and its fingerprint must both match. */
   handle('hostkeys:remove', (server, print) => hostkeys.removeEntry(str(server, 300), str(print, 100)));

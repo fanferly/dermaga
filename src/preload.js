@@ -33,7 +33,6 @@ contextBridge.exposeInMainWorld('dermaga', {
   secretsAvailable: call('secrets:available'),
   startupUsable: send('startup:usable'),
   startupInfo: call('startup:info'),
-  whatsNew: call('app:whats-new'),
   hostKeys: call('hostkeys:list'),
   removeHostKey: call('hostkeys:remove'),
   networkKeys: call('netkeys:list'),

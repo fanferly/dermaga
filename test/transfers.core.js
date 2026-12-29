@@ -169,3 +169,11 @@ test('a notification only after a long batch, with plain names', () => {
   assert.strictEqual(notificationText({ done: ['<b>x</b>\u202Egpj\n'], failed: [] }, 'a&b', { markup: true }).body, '&lt;b&gt;x&lt;/b&gt;\ufffdgpj\ufffd — a&amp;b');
   assert.ok(notificationText({ done: ['n'.repeat(300)], failed: [] }, 'web').body.length < 100);
 });
+
+test('"What\'s new" in About is the list of the release notes', () => {
+  const notes = fs.readFileSync(path.join(__dirname, '..', 'RELEASE_NOTES.md'), 'utf8');
+  const { version } = require('../package.json');
+  const block = notes.slice(notes.indexOf(`New in ${version}:`), notes.indexOf('Downloads:'));
+  const lines = block.split(/\r?\n/).filter((l) => l.startsWith('- ')).map((l) => l.slice(2).replace(/\*\*/g, ''));
+  assert.deepStrictEqual(require('../src/renderer/whatsnew').WHATS_NEW, lines);
+});

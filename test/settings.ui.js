@@ -122,10 +122,10 @@ module.exports = async (ctx) => {
     await shot('s05-updates-1280');
     await section('About');
     assert.match(await dialog().innerText(), /Dermaga 0\.6\.0\s+by Lumiera\s+Copyright \(C\) 2026 Lumiera \(fanferly\)\s+Free software under GPL-3\.0-or-later, with no warranty/);
-    await app().evaluate(({ shell }) => { global.opened = []; shell.openExternal = async (url) => { global.opened.push(url); }; });
     await dialog().getByRole('button', { name: "What's new" }).click();
-    await until(async () => (await app().evaluate(() => global.opened.length)) === 1, 'opened');
-    assert.match((await app().evaluate(() => global.opened))[0], /\/releases\/tag\/dermaga-v0\.6\.0$/);
+    await page().getByText("What's new in Dermaga 0.6.0").waitFor();
+    assert.ok((await page().locator('.whats-new li').count()) > 5);
+    await dialogButton('Close').click();
     await dialog().getByRole('button', { name: 'Copy startup times' }).waitFor();
     await shot('s06-about-1280');
     await size(900, 560);

@@ -613,3 +613,5 @@ dialog .export-list label > span { color: var(--ink); overflow: hidden; text-ove
 dialog .export-what > label > span { color: var(--ink); }
 dialog .export-list .export-group > span { font-weight: 600; }
 .export-list p { margin: 4px 0 0; }
+.whats-new { max-height: min(360px, 55vh); overflow: auto; margin: 0; padding-left: 18px; }
+.whats-new li { margin-bottom: 4px; }

@@ -125,6 +125,14 @@ const Settings = (() => {
       result];
   }
 
+  const whatsNew = () => modal({
+    title: `What's new in ${BRAND.name} ${App.info.version}`,
+    wide: true,
+    cancelValue: true,
+    body: [el('ul', { class: 'whats-new' }, WHATS_NEW.map((text) => el('li', { text })))],
+    buttons: [{ label: 'Close', value: true, primary: true }],
+  });
+
   /* How long starting took, for a report about a slow start. */
   function about() {
     const table = el('table');
@@ -139,7 +147,7 @@ const Settings = (() => {
       el('img', { src: '../../assets/icon.png', width: 72, height: 72, alt: '' }),
       el('div', {}, el('h3', { text: `${BRAND.name} ${App.info.version}` }), el('span', { class: 'hint', text: `by ${BRAND.maker}` }))),
     el('p', { class: 'legal', text: `${BRAND.copyright}\nFree software under ${BRAND.license}, with no warranty. You may share and change it under that license.` }),
-    el('div', { class: 'about-actions' }, el('button', { type: 'button', text: "What's new", onclick: () => guard(api.whatsNew()) }), copy),
+    el('div', { class: 'about-actions' }, el('button', { type: 'button', text: "What's new", onclick: whatsNew }), copy),
     el('details', { class: 'startup' }, el('summary', { text: 'Startup times' }), table)];
   }
 
