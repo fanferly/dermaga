@@ -561,7 +561,7 @@ function registerIpc() {
   });
   handle('session:cwd', (id) => tab(id).session.terminalCwd());
 
-  handle('files:list', async (id, dir) => {
+  handle('files:list', async (id, dir, options) => {
     const { session } = tab(id);
     const sftp = await session.sftp();
     const wanted = dir === null ? session.server.startDir : str(dir);
@@ -572,7 +572,8 @@ function registerIpc() {
       if (dir !== null) throw e;
       resolved = await files.resolveDir(sftp, '.');
     }
-    return { path: resolved, entries: await files.list(sftp, resolved) };
+    const links = options !== undefined && obj(options).links === true;
+    return { path: resolved, entries: await files.list(sftp, resolved, { links }), links };
   });
   handle('files:mkdir', async (id, dir, name) => files.mkdir(await tab(id).session.sftp(), remoteDir(dir), str(name, 255)));
   handle('files:rename', async (id, dir, from, to) => files.rename(await tab(id).session.sftp(), remoteDir(dir), str(from), str(to, 255)));

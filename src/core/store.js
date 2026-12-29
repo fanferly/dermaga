@@ -108,11 +108,28 @@ function cleanServer(input) {
   };
 }
 
+/* The columns a file panel can show beside the name, in their order. */
+const COLUMNS = { remote: ['size', 'type', 'mtime', 'mode', 'owner', 'group', 'link'], local: ['size', 'type', 'mtime'] };
+function cleanColumns(input) {
+  const out = {};
+  for (const [side, ids] of Object.entries(COLUMNS)) {
+    const chosen = isObject(input) && isObject(input[side]) ? input[side] : null;
+    if (!chosen) continue;
+    const widths = {};
+    for (const id of ids) {
+      const w = chosen.widths?.[id];
+      if (Number.isFinite(w)) widths[id] = Math.min(600, Math.max(40, Math.round(w)));
+    }
+    out[side] = { ...(Array.isArray(chosen.shown) ? { shown: ids.filter((id) => chosen.shown.includes(id)) } : {}), widths };
+  }
+  return out;
+}
+
 const EDITOR_CHOICES = ['auto', 'notepad++', 'notepad', 'gedit', 'gnome-text-editor', 'kate', 'mousepad', 'code', 'custom'];
 const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 260, panelWidth: 380, panelOpen: true, showHidden: false, followTerminal: true, lastDownloadDir: '',
   localOpen: false, localShowHidden: false, localSplit: 0.5, termHeight: 260, lastLocalDir: '', localDirs: {}, editor: 'auto', editorPath: '',
   sidebarCollapsed: false, updateCheck: true, lastUpdateCheck: 0, skippedVersion: '', lastUpdateDir: '',
-  lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [] };
+  lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [], columns: {} };
 
 function createStore(dir, notify) {
   const serversFile = path.join(dir, 'servers.json');
@@ -120,6 +137,7 @@ function createStore(dir, notify) {
   const data = readJson(serversFile, { version: 1, folders: [], servers: [] },
     (v) => isObject(v) && Array.isArray(v.folders) && Array.isArray(v.servers) && v.folders.every(isObject) && v.servers.every(isObject), notify);
   const settings = { ...DEFAULT_SETTINGS, ...readJson(settingsFile, {}, isObject, notify) };
+  settings.columns = cleanColumns(settings.columns);
   const save = () => writeJson(serversFile, data);
   const folderExists = (id) => data.folders.some((f) => f.id === id);
   const getServer = (id) => data.servers.find((s) => s.id === id);
@@ -307,6 +325,7 @@ function createStore(dir, notify) {
       if (EDITOR_CHOICES.includes(patch.editor)) settings.editor = patch.editor;
       /* Key files on other computers that the user allowed, each by its exact path. */
       if (Array.isArray(patch.networkKeys)) settings.networkKeys = patch.networkKeys.filter((p) => typeof p === 'string').slice(-200);
+      if (isObject(patch.columns)) settings.columns = cleanColumns({ ...settings.columns, ...patch.columns });
       if (isObject(patch.localDirs)) settings.localDirs = { ...patch.localDirs };
       writeJson(settingsFile, settings);
       return { ...settings };
@@ -314,4 +333,4 @@ function createStore(dir, notify) {
   };
 }
 
-module.exports = { COLORS, cleanColor, EDITOR_CHOICES, readJson, writeJson, createStore, cleanServer, isObject, newId, isDistroName, isWslUser };
+module.exports = { COLUMNS, COLORS, cleanColor, EDITOR_CHOICES, readJson, writeJson, createStore, cleanServer, isObject, newId, isDistroName, isWslUser };

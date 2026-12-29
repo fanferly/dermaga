@@ -43,14 +43,37 @@ async function readEntries(sftp, dir) {
   return list.filter((e) => isEntryName(e.filename));
 }
 
-async function list(sftp, dir) {
+/*
+ * Owner and group names from the "ls -l" line an SFTP server sends with each entry. Its
+ * form is not fixed, so it counts only when every part is where and what it should be:
+ * the size and the name must be the ones of the entry. Otherwise null: numbers are shown.
+ */
+const LONGNAME = /^[-bcdlps][-rwxsStT]{9}[.+@]? +\d+ +(\S+) +(\S+) +(\d+) +(\S.*)$/s;
+const OWNER = /^[\p{L}\p{N}_][\p{L}\p{N}_.@$\\-]{0,63}$/u;
+function owners(longname, name, size) {
+  if (typeof longname !== 'string' || longname.length > 1000) return null;
+  const m = LONGNAME.exec(longname);
+  if (!m || Number(m[3]) !== size || !m[4].endsWith(` ${name}`)) return null;
+  return OWNER.test(m[1]) && OWNER.test(m[2]) ? { owner: m[1], group: m[2] } : null;
+}
+
+/* links: also read where each link points, which takes a request per link. */
+async function list(sftp, dir, { links = false } = {}) {
   const entries = (await readEntries(sftp, dir)).map((e) => ({
     name: e.filename,
     size: e.attrs.size || 0,
     mtime: e.attrs.mtime || 0,
     mode: e.attrs.mode || 0,
+    uid: e.attrs.uid,
+    gid: e.attrs.gid,
+    ...owners(e.longname, e.filename, e.attrs.size),
     type: isDirMode(e.attrs.mode) ? 'dir' : isLinkMode(e.attrs.mode) ? 'link' : 'file',
   }));
+  if (links) {
+    await pool(entries.filter((e) => e.type === 'link'), 32, async (e) => {
+      e.link = await call(sftp, 'readlink', joinRemote(dir, e.name)).catch(() => '');
+    });
+  }
   await pool(entries.filter((e) => e.type === 'link'), 32, async (e) => {
     try {
       const target = await call(sftp, 'stat', joinRemote(dir, e.name));
@@ -99,4 +122,4 @@ async function chmod(sftp, dir, names, mode) {
   for (const name of names) await call(sftp, 'chmod', joinRemote(dir, name), mode);
 }
 
-module.exports = { call, exists, list, readEntries, resolveDir, mkdir, rename, remove, removeTree, chmod, explain, isDirMode, isLinkMode, pool };
+module.exports = { owners, call, exists, list, readEntries, resolveDir, mkdir, rename, remove, removeTree, chmod, explain, isDirMode, isLinkMode, pool };

@@ -5,6 +5,7 @@ const Files = (() => {
   const FOLLOW_DELAY = 300;
   let tab = null;
   let list = null;
+  let columns = null;
   let row = null;
 
   const state = (t) => (t.files ||= newListState({ epoch: 0, termDir: undefined, followNote: '' }));
@@ -96,11 +97,12 @@ const Files = (() => {
     s.error = '';
     if (t === tab) list.renderMessage();
     try {
-      const result = await api.listFiles(t.id, path);
+      const result = await api.listFiles(t.id, path, { links: columns.showing('link') });
       if (request !== s.request) return;
       const same = result.path === s.path;
       s.path = result.path;
       s.entries = result.entries;
+      s.links = result.links;
       s.loaded = true;
       if (!same || !keepSelection) { s.selected.clear(); s.cursor = 0; s.anchor = 0; }
       list.arrange(s);
@@ -121,18 +123,6 @@ const Files = (() => {
 
   const refresh = () => { if (tab && tab.status === 'connected') { const s = state(tab); load(tab, s.path, true); } };
   const go = (path) => { if (tab && tab.status === 'connected') load(tab, path); };
-
-  function permissions(e) {
-    const type = e.type === 'dir' ? 'd' : e.type === 'link' ? 'l' : '-';
-    let out = '';
-    for (let shift = 6; shift >= 0; shift -= 3) {
-      const bits = (e.mode >> shift) & 7;
-      const special = e.mode & (shift === 6 ? 0o4000 : shift === 3 ? 0o2000 : 0o1000);
-      const x = special ? (shift === 0 ? (bits & 1 ? 't' : 'T') : (bits & 1 ? 's' : 'S')) : (bits & 1 ? 'x' : '-');
-      out += (bits & 4 ? 'r' : '-') + (bits & 2 ? 'w' : '-') + x;
-    }
-    return type + out;
-  }
 
   /* Whose files these are: the server, its account and its group. */
   function renderHead() {
@@ -451,11 +441,22 @@ const Files = (() => {
 
   function init() {
     const panel = $('#panel');
+    columns = Columns.create({
+      side: 'remote',
+      panel,
+      header: $('#columns'),
+      list: $('#filelist'),
+      /* Where links point is read only when it is shown. */
+      shown: () => {
+        const s = tab?.files;
+        if (s?.loaded && !s.loading && !s.links && columns.showing('link') && s.entries.some((e) => e.type === 'link')) refresh();
+      },
+    });
     list = createFileList({
       root: panel,
       list: $('#filelist'),
       space: $('#filespace'),
-      columns: $('#columns'),
+      columns,
       message: $('#panel-message'),
       count: $('#filecount'),
       state: () => tab?.files,
@@ -464,11 +465,6 @@ const Files = (() => {
       status,
       showAll: () => act('hidden'),
       changed: () => App.syncTransfer(),
-      cells: [
-        { cls: 'size', text: (e) => (isDir(e) ? '' : formatSize(e.size)) },
-        { cls: 'date', text: (e) => formatDate(e.mtime) },
-        { cls: 'mode', text: permissions },
-      ],
       open: openEntry,
       menu,
       key,

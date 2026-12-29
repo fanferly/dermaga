@@ -188,4 +188,73 @@ module.exports = async (ctx) => {
     await page().locator('#menu [role=menuitem]', { hasText: exact('panels') }).click();
     await remoteRow('server.js').waitFor();
   });
+
+  const heads = (box) => page().locator(`${box} .col`).evaluateAll((list) => list.map((n) => n.dataset.col));
+  const item = (name) => page().locator('#menu [role^=menuitem]', { has: page().locator('.menu-label', { hasText: exact(name) }) });
+
+  await step('columns: shown, hidden, sorted and kept for each panel by itself', async () => {
+    fs.symlinkSync('server.js', path.join(remote, 'current.js'));
+    server.own(remote);
+    await page().click('#panel [data-act=refresh]');
+    await remoteRow('current.js').waitFor();
+    assert.deepStrictEqual(await heads('#columns'), ['name', 'size', 'mtime', 'mode']);
+    assert.deepStrictEqual(await heads('#local-columns'), ['name', 'size', 'mtime']);
+    await page().click('#panel .cols-button');
+    assert.deepStrictEqual(await page().locator('#menu .menu-label').allInnerTexts(), ['Size', 'Type', 'Modified', 'Permissions', 'Owner', 'Group', 'Link target', 'Fit widths', 'Reset columns']);
+    await shot('p2-columns-menu');
+    await item('Owner').click();
+    await until(async () => (await heads('#columns')).includes('owner'), 'owner');
+    assert.strictEqual(await remoteRow('server.js').locator('.owner').innerText(), server.user);
+    for (const name of ['Permissions', 'Size', 'Modified']) {
+      await page().click('#panel .cols-button');
+      await item(name).click();
+    }
+    await page().click('#panel .cols-button');
+    await item('Link target').click();
+    await until(async () => (await remoteRow('current.js').locator('.link').count()) === 1 && (await remoteRow('current.js').locator('.link').innerText()) === 'server.js', 'link target');
+    assert.deepStrictEqual(await heads('#columns'), ['name', 'owner', 'link']);
+    assert.deepStrictEqual(await heads('#local-columns'), ['name', 'size', 'mtime']);
+    await until(() => settings().columns?.remote?.shown.join() === 'owner,link', 'saved');
+    await page().click('#columns .col[data-col=name] button', { button: 'right' });
+    assert.deepStrictEqual((await page().locator('#menu .menu-label').allInnerTexts()).slice(0, 3), ['Sort ascending', 'Sort descending', 'Hide column']);
+    assert.strictEqual(await item('Hide column').isDisabled(), true);
+    await item('Sort descending').click();
+    assert.strictEqual(await page().locator('#columns .col[data-col=name]').getAttribute('aria-sort'), 'descending');
+    assert.strictEqual(await page().locator('#filelist .file:not(:has-text("assets")):not(:has-text("deep")):not(:has-text("config")) .label').first().innerText(), 'server.js');
+    await page().click('#columns .col[data-col=name] button');
+    assert.strictEqual(await page().locator('#columns .col[data-col=name]').getAttribute('aria-sort'), 'ascending');
+    await page().click('#columns .col[data-col=owner] button', { button: 'right' });
+    await item('Hide Owner').click();
+    await until(async () => (await heads('#columns')).join() === 'name,link', 'owner hidden');
+    await page().click('#panel .cols-button');
+    await item('Reset columns').click();
+    await until(async () => (await heads('#columns')).join() === 'name,size,mtime,mode', 'reset');
+  });
+
+  await step('columns: widths by dragging, by keys and Fit widths; right ones wait in a narrow panel', async () => {
+    const width = () => page().locator('#filelist .file .mode').first().evaluate((n) => Math.round(n.getBoundingClientRect().width));
+    const before = await width();
+    const bar = await page().locator('#columns .col[data-col=mode] .col-resize').boundingBox();
+    await page().mouse.move(bar.x + 4, bar.y + 5);
+    await page().mouse.down();
+    await page().mouse.move(bar.x - 36, bar.y + 5, { steps: 4 });
+    await page().mouse.up();
+    await until(async () => (await width()) === before + 40, 'dragged');
+    await until(() => settings().columns.remote.widths.mode === before + 40, 'width saved');
+    await page().locator('#columns .col[data-col=mode] .col-resize').press('ArrowRight');
+    await until(async () => (await width()) === before + 30, 'by key');
+    await page().locator('#filelist').focus();
+    await page().keyboard.press('Control+NumpadAdd');
+    await until(async () => (await width()) !== before + 30, 'fitted');
+    const cut = await page().evaluate(() => [...document.querySelectorAll('#filelist .file > span:not(.name)')].filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent));
+    assert.deepStrictEqual(cut, []);
+    await page().click('#panel .cols-button');
+    await item('Reset columns').click();
+    await until(async () => (await width()) === 72, 'default width');
+    await page().evaluate(() => { document.querySelector('#panel').style.width = '290px'; });
+    await until(async () => (await heads('#columns')).join() === 'name,size', 'right columns wait');
+    assert.ok((await page().locator('#filelist .file .name').first().boundingBox()).width >= 115);
+    await page().evaluate(() => { document.querySelector('#panel').style.width = ''; });
+    await until(async () => (await heads('#columns')).join() === 'name,size,mtime,mode', 'back');
+  });
 };

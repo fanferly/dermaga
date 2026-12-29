@@ -81,11 +81,7 @@
         <input id="local-path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path on this PC" hidden>
         <button type="button" class="tool quiet edit-path" data-icon="pencil" aria-label="Edit path" title="Type a path (Ctrl+L)"></button>
       </div>
-      <div id="local-columns" class="columns">
-        <button data-sort="name">Name</button>
-        <button data-sort="size">Size</button>
-        <button data-sort="mtime">Modified</button>
-      </div>
+      <div id="local-columns" class="columns" role="row"></div>
       <div class="listarea">
         <div id="locallist" class="filelist" tabindex="0" role="listbox" aria-multiselectable="true"><div id="localspace" class="filespace"></div></div>
         <div id="local-message" class="panel-message" role="status" hidden></div>
@@ -119,12 +115,7 @@
         <input id="path" class="pathbox" type="text" spellcheck="false" aria-label="Folder path" hidden>
         <button type="button" class="tool quiet edit-path" data-icon="pencil" aria-label="Edit path" title="Type a path (Ctrl+L)"></button>
       </div>
-      <div id="columns" class="columns">
-        <button data-sort="name">Name</button>
-        <button data-sort="size">Size</button>
-        <button data-sort="mtime">Modified</button>
-        <button data-sort="mode">Permissions</button>
-      </div>
+      <div id="columns" class="columns" role="row"></div>
       <div id="listarea" class="listarea">
         <div id="filelist" class="filelist" tabindex="0" role="listbox" aria-multiselectable="true"><div id="filespace" class="filespace"></div></div>
         <div id="panel-message" class="panel-message" role="status" hidden></div>
@@ -157,6 +148,7 @@
   <script src="tabs.js"></script>
   <script src="filelist.js"></script>
   <script src="panel.js"></script>
+  <script src="columns.js"></script>
   <script src="files.js"></script>
   <script src="local.js"></script>
   <script src="editing.js"></script>

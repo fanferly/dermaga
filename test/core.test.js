@@ -937,3 +937,4 @@ require('./updates.core');
 require('./terminal.core');
 require('./safety.core');
 require('./groups.core');
+require('./panels.core');

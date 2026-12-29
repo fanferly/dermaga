@@ -21,8 +21,8 @@ const newListState = (extra) => ({ path: null, entries: [], view: [], selected: 
 const isDirEntry = (e) => e.type === 'dir' || !!e.targetDir;
 
 /*
- * options: root, list, space, columns, message, count (elements); state(); hidden(entry);
- * showHidden(); status() -> {text, error} or null; cells: [{cls, text(entry)}];
+ * options: root, list, space, message, count (elements); columns (see columns.js); state();
+ * hidden(entry); showHidden(); status() -> {text, error} or null;
  * open(entry); menu(x, y, items); key(event) -> true when handled; showAll();
  * dragData(items) -> data for a drag, or null; changed() after the selection or the list changes.
  */
@@ -35,13 +35,19 @@ function createFileList(o) {
   let pressed = null;
   let band = null;
 
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const byName = (a, b) => collator.compare(a.name, b.name);
+
   function arrange(s) {
-    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-    const key = s.sort;
+    const value = o.columns.value(s.sort);
+    const compare = !value ? byName : (a, b) => {
+      const x = value(a);
+      const y = value(b);
+      return (typeof x === 'string' ? collator.compare(x, y) : (x || 0) - (y || 0)) || byName(a, b);
+    };
     s.view = s.entries
       .filter((e) => o.showHidden() || !o.hidden(e))
-      .sort((a, b) => (isDirEntry(b) - isDirEntry(a)) ||
-        s.direction * (key === 'name' ? collator.compare(a.name, b.name) : (a[key] - b[key]) || collator.compare(a.name, b.name)));
+      .sort((a, b) => (isDirEntry(b) - isDirEntry(a)) || s.direction * compare(a, b));
     const names = new Set(s.view.map((e) => e.name));
     for (const n of s.selected) if (!names.has(n)) s.selected.delete(n);
     s.cursor = Math.min(s.cursor, Math.max(0, s.view.length - 1));
@@ -55,6 +61,7 @@ function createFileList(o) {
     const first = Math.max(0, Math.floor(o.list.scrollTop / ROW) - 5);
     const last = Math.min(s.view.length, Math.ceil((o.list.scrollTop + o.list.clientHeight) / ROW) + 5);
     const rows = [];
+    const cells = o.columns.visible();
     for (let i = first; i < last; i++) {
       const e = s.view[i];
       const shape = e.broken ? 'triangle-alert' : `${isDirEntry(e) ? 'folder' : 'file'}${e.type === 'link' ? '-symlink' : ''}`;
@@ -68,7 +75,7 @@ function createFileList(o) {
         title: e.name + kind,
       },
       el('span', { class: 'name' }, el('span', { class: 'ficon' }, icon(shape, 14)), el('span', { class: 'label', text: e.name + (e.type === 'link' ? ' ↪' : '') })),
-      o.cells.map((c) => el('span', { class: c.cls, text: c.text(e) })));
+      cells.map((c) => el('span', { class: c.cls, text: c.text(e) })));
       row.style.top = `${i * ROW}px`;
       rows.push(row);
     }
@@ -111,10 +118,8 @@ function createFileList(o) {
 
   function render() {
     const s = o.state();
-    for (const b of o.columns.children) {
-      const on = s && b.dataset.sort === s.sort;
-      b.dataset.direction = on ? (s.direction > 0 ? '▲' : '▼') : '';
-    }
+    o.columns.layout();
+    o.columns.sorted(s);
     renderRows();
     renderMessage();
   }
@@ -246,7 +251,10 @@ function createFileList(o) {
   }
 
   o.list.addEventListener('scroll', () => { renderRows(); if (band?.shown) drawBand(); });
-  new ResizeObserver(renderRows).observe(o.list);
+  new ResizeObserver(() => {
+    if (o.columns.layout()) o.columns.sorted(o.state());
+    renderRows();
+  }).observe(o.list);
   o.list.addEventListener('mousedown', (e) => {
     const s = o.state();
     const i = rowIndex(e);
@@ -330,19 +338,23 @@ function createFileList(o) {
       selectAll();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'NumpadAdd') {
+      e.preventDefault();
+      o.columns.fit();
+      return;
+    }
     if (o.key(e)) { e.preventDefault(); return; }
     if (e.key === 'Enter' && e.target === o.list && s.view[s.cursor]) { e.preventDefault(); o.open(s.view[s.cursor]); }
   });
-  for (const b of o.columns.children) {
-    b.addEventListener('click', () => {
-      const s = o.state();
-      if (!s) return;
-      if (s.sort === b.dataset.sort) s.direction *= -1;
-      else { s.sort = b.dataset.sort; s.direction = 1; }
-      arrange(s);
-      render();
-    });
+  function sort(key, direction) {
+    const s = o.state();
+    if (!s) return;
+    s.direction = direction || (s.sort === key ? -s.direction : 1);
+    s.sort = key;
+    arrange(s);
+    render();
   }
+  o.columns.connect({ sort, redraw: render, view: () => o.state()?.view || [] });
 
-  return { arrange, render, renderRows, renderMessage, selection, select, selectAll, rowIndex };
+  return { arrange, render, renderRows, renderMessage, selection, select, selectAll, sort, rowIndex };
 }

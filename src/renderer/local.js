@@ -325,7 +325,7 @@ const Local = (() => {
       root: panel,
       list: $('#locallist'),
       space: $('#localspace'),
-      columns: $('#local-columns'),
+      columns: Columns.create({ side: 'local', panel, header: $('#local-columns'), list: $('#locallist') }),
       message: $('#local-message'),
       count: $('#localcount'),
       state,
@@ -334,10 +334,6 @@ const Local = (() => {
       status,
       showAll: () => act('hidden'),
       changed: () => App.syncTransfer(),
-      cells: [
-        { cls: 'size', text: (e) => (isDir(e) ? '' : formatSize(e.size)) },
-        { cls: 'date', text: (e) => formatDate(e.mtime) },
-      ],
       open,
       menu,
       key: (e) => {
