@@ -91,7 +91,7 @@ impl client::Handler for Handler {
         .await;
         self.waiting.store(false, Ordering::SeqCst);
         if answer.is_none() {
-            *self.refusal.lock().unwrap() = Some("Host key was not trusted.".into());
+            *self.refusal.lock().unwrap() = Some("Host key was not trusted".into());
             return Ok(false);
         }
         if let Err(e) = self.known.set(&self.host, self.port, seen) {
@@ -137,15 +137,17 @@ async fn limited<T>(work: impl std::future::Future<Output = T>, waiting: &Atomic
 /// The saved key type goes first, so that a server with several keys offers the same one.
 fn preferred(known: Option<&HostKey>) -> russh::Preferred {
     let mut preferred = russh::Preferred::DEFAULT;
+    let mut order: Vec<Algorithm> = preferred.key.to_vec();
+    /* russh offers SHA-1 host signatures by default; the prototype does not. */
+    order.retain(|a| *a != Algorithm::Rsa { hash: None });
     if let Some(known) = known {
-        let mut order: Vec<Algorithm> = preferred.key.to_vec();
         order.sort_by_key(|a| {
             let name = a.as_str();
             let same = name == known.r#type || (known.r#type == "ssh-rsa" && name.starts_with("rsa-sha2-"));
             !same
         });
-        preferred.key = order.into();
     }
+    preferred.key = order.into();
     preferred
 }
 

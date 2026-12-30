@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Lumiera (fanferly) */
+/* What differs from the copied stylesheet of the Electron app. */
+:root { --cols: minmax(0, 1fr) 72px 104px; }
+#sidebar { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; background: var(--surface); padding: 8px; }
+.side-head { padding: 4px 2px; }
+.actions { display: flex; flex-direction: column; gap: 4px; }
+.actions button.tool.labelled { justify-content: flex-start; width: 100%; }
+#tablist { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
+.tab { display: flex; align-items: center; gap: 4px; border-radius: 6px; flex: none; }
+.tab.active { background: rgba(56,182,224,.24); }
+.tab .pick { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; background: transparent; border: 0; unicode-bidi: isolate; }
+.tab .state { color: var(--muted); font-size: 10px; padding-left: 8px; }
+.tab .state.connected { color: #5fd38a; }
+.tab .state.error { color: var(--rose); }
+.splitter { background: var(--line); cursor: default; }
+#connect { position: absolute; inset: 0; margin: auto; width: 360px; max-width: calc(100% - 32px); height: max-content; max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+#connect h1 { font-size: 18px; margin: 0; }
+#connect label { display: flex; flex-direction: column; gap: 3px; }
+#connect label > span:first-child { color: var(--muted); font-size: 12px; }
+#connect .row { display: flex; gap: 8px; }
+#connect .grow { flex: 1; min-width: 0; }
+#connect .port { width: 90px; }
+input[type=number] { background: var(--night); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; padding: 5px 8px; width: 100%; }
+.hint { color: var(--muted); font-size: 12px; margin: 0; }
+.columns { padding-right: 24px; color: var(--muted); font-size: 11px; }
+.columns .size { text-align: right; }
+#transfer-box { flex: none; max-height: 140px; overflow: auto; }
+.job { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 8px; align-items: center; padding: 4px 8px; font-size: 12px; border-top: 1px solid var(--line); }
+.job .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.job .state { color: var(--muted); font-variant-numeric: tabular-nums; }
+.job.failed .state { color: #ff8fab; }
+.job.done .state { color: #5fd38a; }
+.job progress { grid-column: 1 / -1; }
+.job button { padding: 0 8px; }
+dialog pre { max-height: 60vh; overflow: auto; margin: 0; background: var(--night); border-radius: 10px; padding: 10px 12px; font: 12px/1.5 "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; user-select: text; white-space: pre-wrap; }
+.mono { font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; overflow-wrap: anywhere; user-select: text; }

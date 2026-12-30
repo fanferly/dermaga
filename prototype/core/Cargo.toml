@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-russh = { version = "0.67.1", default-features = false, features = ["ring", "rsa", "des", "dsa", "flate2"] }
+russh = { version = "0.67.1", default-features = false, features = ["ring", "rsa", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-encryption", "hash-sha1"] }
 russh-sftp = { version = "4.0.0", features = ["raw-string"] }
 portable-pty = "0.9.0"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
@@ -21,3 +21,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+russh = { version = "0.67.1", default-features = false, features = ["ring", "rsa"] }
+sha2 = "0.11"
