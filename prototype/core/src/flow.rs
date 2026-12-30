@@ -13,6 +13,8 @@ pub const HIGH_WATER: usize = 1024 * 1024;
 pub const LOW_WATER: usize = 256 * 1024;
 const BATCH_TIME: Duration = Duration::from_millis(8);
 const BATCH_MAX: usize = 64 * 1024;
+/// The most a producer sends at once.
+pub const PIECE: usize = 32 * 1024;
 
 #[derive(Default)]
 pub struct Flow {

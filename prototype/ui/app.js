@@ -117,6 +117,11 @@
       } else received(tab, got);
     };
     tab.opened = (id) => {
+      /* Closed before the program had answered. */
+      if (tab.closed) {
+        invoke('term_close', { tab: id }).catch(() => {});
+        return;
+      }
       tab.id = id;
       tabs.set(id, tab);
       ack();
@@ -162,6 +167,7 @@
   }
 
   function close(tab) {
+    tab.closed = true;
     if (tab.id !== null) {
       invoke('term_close', { tab: tab.id }).catch(() => {});
       tabs.delete(tab.id);
@@ -184,8 +190,10 @@
     try {
       tab.opened(await invoke(command, { ...args, cols: tab.term.cols, rows: tab.term.rows, sink: tab.sink }));
     } catch (e) {
-      close(tab);
-      tell(String(e));
+      if (!tab.closed) {
+        close(tab);
+        tell(String(e));
+      }
     }
   }
 

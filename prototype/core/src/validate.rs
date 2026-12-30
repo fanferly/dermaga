@@ -14,10 +14,7 @@ fn has_control(text: &str) -> bool {
 
 pub fn host(text: &str) -> Result<String> {
     let t = text.trim();
-    let ok = !t.is_empty()
-        && t.len() <= 253
-        && !t.starts_with('-')
-        && t.chars().all(|c| c.is_alphanumeric() || ".-_:%[]".contains(c));
+    let ok = !t.is_empty() && t.len() <= 253 && !t.starts_with('-') && t.chars().all(|c| c.is_alphanumeric() || ".-_:%[]".contains(c));
     if !ok {
         return Err("Enter a host name or address.".into());
     }
@@ -57,11 +54,8 @@ pub fn join(dir: &str, name: &str) -> String {
 
 /// A name to offer in a save dialog, safe on Windows too.
 pub fn local_name(name: &str) -> String {
-    let mut out: String = name
-        .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) || is_bidi(c) { '_' } else { c })
-        .take(200)
-        .collect();
+    let mut out: String =
+        name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) || is_bidi(c) { '_' } else { c }).take(200).collect();
     while out.ends_with(['.', ' ']) {
         out.pop();
     }
@@ -93,10 +87,7 @@ fn is_bidi(c: char) -> bool {
 
 /// Text from a server for a dialog or a message: no controls, no reordering, cut short.
 pub fn server_text(text: &str, max: usize) -> String {
-    text.chars()
-        .filter(|&c| c == '\n' || c == '\t' || !(c.is_control() || is_bidi(c)))
-        .take(max)
-        .collect()
+    text.chars().filter(|&c| c == '\n' || c == '\t' || !(c.is_control() || is_bidi(c))).take(max).collect()
 }
 
 #[cfg(test)]

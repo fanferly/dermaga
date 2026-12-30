@@ -166,7 +166,7 @@ async fn output_is_held_back_and_a_lost_server_is_seen() {
     terminal.send("stty -echo; printf 'go\\n'; head -c 20000000 /dev/zero | tr '\\0' a; printf 'tail-%s\\n' end");
     tokio::time::sleep(Duration::from_secs(3)).await;
     let held = terminal.seen.lock().unwrap().len();
-    assert!(held >= HIGH_WATER / 2 && held < HIGH_WATER + 256 * 1024, "{held}");
+    assert!((HIGH_WATER / 2..HIGH_WATER + 256 * 1024).contains(&held), "{held}");
     /* SFTP on the same connection goes on while the terminal waits. */
     let sftp = connection.sftp().await.unwrap();
     assert!(!sftp.home().await.unwrap().is_empty());

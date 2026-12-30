@@ -50,9 +50,7 @@ impl Tab {
         }
         /* A sign-in that is under way, or waiting for an answer, stops here. */
         if let Some(task) = self.task.take() {
-            if self.connection.is_none() {
-                task.abort();
-            }
+            task.abort();
         }
     }
 }
@@ -153,9 +151,10 @@ pub async fn init(state: tauri::State<'_, State>) -> Result<serde_json::Value, S
 
 #[tauri::command]
 pub async fn pick_key(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
-    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_parent(&window).set_title("Private key").blocking_pick_file())
-        .await
-        .map_err(|e| e.to_string())?;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_parent(&window).set_title("Private key").blocking_pick_file())
+            .await
+            .map_err(|e| e.to_string())?;
     Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
 }
 
@@ -241,7 +240,14 @@ pub async fn ssh_open(app: AppHandle, state: tauri::State<'_, State>, form: Form
 }
 
 #[tauri::command]
-pub async fn local_open(app: AppHandle, state: tauri::State<'_, State>, shell: String, cols: u16, rows: u16, sink: Sink) -> Result<u32, String> {
+pub async fn local_open(
+    app: AppHandle,
+    state: tauri::State<'_, State>,
+    shell: String,
+    cols: u16,
+    rows: u16,
+    sink: Sink,
+) -> Result<u32, String> {
     let shell = local::shells().into_iter().find(|s| s.id == shell).ok_or("Unknown shell.")?;
     let id = state.id();
     let (mut tab, input, output, pumping) = new_tab(sink.clone());
@@ -355,7 +361,14 @@ fn register(state: &State, tab: u32, id: u32) -> Arc<AtomicBool> {
 }
 
 #[tauri::command]
-pub async fn download(app: AppHandle, window: WebviewWindow, state: tauri::State<'_, State>, tab: u32, dir: String, name: String) -> Result<(), String> {
+pub async fn download(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, State>,
+    tab: u32,
+    dir: String,
+    name: String,
+) -> Result<(), String> {
     let remote = validate::join(&validate::remote_path(&dir)?, &validate::entry_name(&name)?);
     let (sftp, sink) = sftp_of(&state, tab).await?;
     let suggested = validate::local_name(&name);
@@ -383,9 +396,10 @@ pub async fn upload(app: AppHandle, window: WebviewWindow, state: tauri::State<'
     let dir = validate::remote_path(&dir)?;
     let (sftp, sink) = sftp_of(&state, tab).await?;
     let dialog = app.clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || dialog.dialog().file().set_parent(&window).set_title("Upload").blocking_pick_file())
-        .await
-        .map_err(|e| e.to_string())?;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || dialog.dialog().file().set_parent(&window).set_title("Upload").blocking_pick_file())
+            .await
+            .map_err(|e| e.to_string())?;
     let Some(source) = picked.and_then(|p| p.into_path().ok()) else { return Ok(()) };
     let name = validate::entry_name(source.file_name().and_then(|n| n.to_str()).unwrap_or(""))?;
     let remote = validate::join(&dir, &name);

@@ -19,7 +19,8 @@ pub fn run(cmd: &str, args: &[&str]) -> String {
 
 /// The sshd tests make a user account, so they need root; elsewhere they say so and pass.
 pub fn possible() -> bool {
-    let ok = Path::new("/usr/sbin/sshd").exists() && std::fs::metadata("/proc/self").is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
+    let ok =
+        Path::new("/usr/sbin/sshd").exists() && std::fs::metadata("/proc/self").is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
     if !ok {
         assert!(std::env::var_os("REQUIRE_SSHD").is_none(), "REQUIRE_SSHD is set, but this is not root with sshd");
         eprintln!("SKIPPED: needs root and /usr/sbin/sshd");
@@ -69,7 +70,11 @@ impl Sshd {
             let _one_at_a_time = USERS.lock().unwrap_or_else(|e| e.into_inner());
             /* useradd refuses while another one holds the lock. */
             let made = (0..50).any(|_| {
-                let ok = Command::new("useradd").args(["-m", "-d", home.to_str().unwrap(), "-s", "/bin/bash", &user]).status().unwrap().success();
+                let ok = Command::new("useradd")
+                    .args(["-m", "-d", home.to_str().unwrap(), "-s", "/bin/bash", &user])
+                    .status()
+                    .unwrap()
+                    .success();
                 if !ok {
                     std::thread::sleep(std::time::Duration::from_millis(200));
                 }

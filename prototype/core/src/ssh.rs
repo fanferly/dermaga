@@ -228,11 +228,20 @@ pub async fn connect(target: Target, known: Arc<KnownHosts>, ask: Asker) -> Resu
 }
 
 /// A step of the sign-in under the time limit.
-async fn step<T, E: std::fmt::Display>(work: impl std::future::Future<Output = std::result::Result<T, E>>, waiting: &AtomicBool) -> Result<T> {
+async fn step<T, E: std::fmt::Display>(
+    work: impl std::future::Future<Output = std::result::Result<T, E>>,
+    waiting: &AtomicBool,
+) -> Result<T> {
     limited(work, waiting).await?.map_err(|e| server_text(&e.to_string(), 300))
 }
 
-async fn sign_in(handle: &mut client::Handle<Handler>, target: &Target, key: Option<PrivateKey>, ask: &Asker, waiting: &AtomicBool) -> Result<()> {
+async fn sign_in(
+    handle: &mut client::Handle<Handler>,
+    target: &Target,
+    key: Option<PrivateKey>,
+    ask: &Asker,
+    waiting: &AtomicBool,
+) -> Result<()> {
     let user = target.user.as_str();
     let (mut methods, mut partial) = match step(handle.authenticate_none(user), waiting).await? {
         AuthResult::Success => return Ok(()),
@@ -287,7 +296,10 @@ async fn sign_in(handle: &mut client::Handle<Handler>, target: &Target, key: Opt
             return Err(format!("The server asked for answers more than {MAX_ROUNDS} times, so the connection was stopped"));
         }
         if prompts.len() > MAX_PROMPTS {
-            return Err(format!("The server asked {} questions at once (at most {MAX_PROMPTS} are accepted), so the connection was stopped", prompts.len()));
+            return Err(format!(
+                "The server asked {} questions at once (at most {MAX_PROMPTS} are accepted), so the connection was stopped",
+                prompts.len()
+            ));
         }
         let mut answers: Vec<String> = Vec::new();
         let only_password = match (password, prompts.as_slice()) {
@@ -359,11 +371,14 @@ impl Connection {
         let ended = self.ended.clone();
         Ok(async move {
             let mut note = None;
-            while let Some(message) = read.wait().await {
+            'read: while let Some(message) = read.wait().await {
                 match message {
                     ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                        if output.send(data.to_vec()).await.is_err() {
-                            break;
+                        /* russh joins waiting packets; in pieces the flow control stays exact. */
+                        for piece in data.chunks(crate::flow::PIECE) {
+                            if output.send(piece.to_vec()).await.is_err() {
+                                break 'read;
+                            }
                         }
                     }
                     ChannelMsg::ExitStatus { exit_status } => note = Some(format!("Session ended (exit {exit_status})")),

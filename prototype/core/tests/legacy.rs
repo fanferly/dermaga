@@ -73,7 +73,11 @@ async fn attempt(server: &Sshd, case: &Case, legacy: bool) -> Result<(), String>
             out.extend_from_slice(&data);
         }
     }
-    if out.starts_with(b"legacy-ok") { Ok(()) } else { Err("no output".into()) }
+    if out.starts_with(b"legacy-ok") {
+        Ok(())
+    } else {
+        Err("no output".into())
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -93,7 +97,13 @@ async fn old_algorithms() {
         case("hmac-sha1", &["Ciphers aes128-ctr", "MACs hmac-sha1"], None, None, Some(mac::HMAC_SHA1), false),
         case(
             "all of them at once",
-            &["KexAlgorithms diffie-hellman-group1-sha1", "HostKeyAlgorithms ssh-rsa", "PubkeyAcceptedAlgorithms ssh-rsa", "Ciphers aes128-cbc", "MACs hmac-sha1"],
+            &[
+                "KexAlgorithms diffie-hellman-group1-sha1",
+                "HostKeyAlgorithms ssh-rsa",
+                "PubkeyAcceptedAlgorithms ssh-rsa",
+                "Ciphers aes128-cbc",
+                "MACs hmac-sha1",
+            ],
             Some(kex::DH_G1_SHA1),
             Some(cipher::AES_128_CBC),
             Some(mac::HMAC_SHA1),
@@ -113,7 +123,13 @@ async fn old_algorithms() {
         }
         server.serve(Options { host_key: "host_rsa", keyboard_only: false, extra });
         let file = server.dir.join(format!("client_rsa_{}", c.name.len()));
-        let as_built = server.connect(key_auth(&server.dir.join("client_rsa"), ""), Arc::new(dermaga_proto_core::knownhosts::KnownHosts::open(file).unwrap()), trusting().0).await;
+        let as_built = server
+            .connect(
+                key_auth(&server.dir.join("client_rsa"), ""),
+                Arc::new(dermaga_proto_core::knownhosts::KnownHosts::open(file).unwrap()),
+                trusting().0,
+            )
+            .await;
         let built = match as_built {
             Ok(connection) => {
                 connection.close().await;

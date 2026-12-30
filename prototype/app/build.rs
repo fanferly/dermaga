@@ -22,8 +22,21 @@ fn vendor() {
 }
 
 const COMMANDS: &[&str] = &[
-    "init", "pick_key", "ssh_open", "local_open", "term_write", "term_resize", "term_ack", "term_close", "answer", "fs_list", "download",
-    "upload", "transfer_cancel", "usable", "report",
+    "init",
+    "pick_key",
+    "ssh_open",
+    "local_open",
+    "term_write",
+    "term_resize",
+    "term_ack",
+    "term_close",
+    "answer",
+    "fs_list",
+    "download",
+    "upload",
+    "transfer_cancel",
+    "usable",
+    "report",
 ];
 
 fn main() {

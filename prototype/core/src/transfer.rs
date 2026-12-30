@@ -241,13 +241,7 @@ async fn download_open(
 }
 
 /// Never replaces a file that is on the server.
-pub async fn upload(
-    sftp: &Sftp,
-    source: &Path,
-    remote: &str,
-    stop: &AtomicBool,
-    report: &mut (dyn FnMut(Progress) + Send),
-) -> Result<()> {
+pub async fn upload(sftp: &Sftp, source: &Path, remote: &str, stop: &AtomicBool, report: &mut (dyn FnMut(Progress) + Send)) -> Result<()> {
     let file = File::open(source).map_err(local)?;
     let meta = file.metadata().map_err(local)?;
     if !meta.is_file() {

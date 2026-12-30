@@ -19,8 +19,22 @@ pub const STEPS: [(&str, &str); 6] = [
 const IDLE: Duration = Duration::from_secs(5);
 /* Only these names are shown; anything started in a terminal is "other program". */
 const SHOWN: [&str; 16] = [
-    "msedgewebview2.exe", "webkitwebprocess", "webkitnetworkprocess", "bwrap", "xdg-dbus-proxy", "conhost.exe", "openconsole.exe",
-    "powershell.exe", "pwsh.exe", "cmd.exe", "bash", "sh", "dash", "zsh", "fish", "dermaga.exe",
+    "msedgewebview2.exe",
+    "webkitwebprocess",
+    "webkitnetworkprocess",
+    "bwrap",
+    "xdg-dbus-proxy",
+    "conhost.exe",
+    "openconsole.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "bash",
+    "sh",
+    "dash",
+    "zsh",
+    "fish",
+    "dermaga.exe",
 ];
 
 pub fn now_ms() -> u64 {
@@ -184,7 +198,11 @@ fn shown(name: &str, own: &str) -> String {
     let lower = name.to_lowercase();
     /* Linux cuts process names after 15 characters. */
     let known = SHOWN.iter().chain([&own]).any(|k| lower == k.to_lowercase() || (name.len() == 15 && k.to_lowercase().starts_with(&lower)));
-    if known { name.to_string() } else { "other program".into() }
+    if known {
+        name.to_string()
+    } else {
+        "other program".into()
+    }
 }
 
 pub fn mib(bytes: u64) -> String {
@@ -241,12 +259,8 @@ fn runs_from(exe: &Path, temp: &Path, downloads: Option<&Path>) -> &'static str 
 pub fn report(facts: &Facts) -> String {
     let marks = facts.marks;
     let start = marks.get("process").or_else(|| marks.get("main")).copied().unwrap_or(0);
-    let mut lines = vec![format!(
-        "{} {} on {}",
-        facts.app,
-        facts.version,
-        System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.into())
-    )];
+    let mut lines =
+        vec![format!("{} {} on {}", facts.app, facts.version, System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.into()))];
     if marks.contains_key("process") {
         lines.push("Process created: 0 ms".into());
     }
@@ -317,7 +331,15 @@ mod tests {
     fn report_has_no_paths() {
         let marks = BTreeMap::from([("process", 1000), ("main", 1010), ("usable", 1200)]);
         let exe = std::env::current_exe().unwrap();
-        let text = report(&Facts { app: "Test", version: "0", webview: "none".into(), marks: &marks, exe: &exe, temp: &std::env::temp_dir(), downloads: None });
+        let text = report(&Facts {
+            app: "Test",
+            version: "0",
+            webview: "none".into(),
+            marks: &marks,
+            exe: &exe,
+            temp: &std::env::temp_dir(),
+            downloads: None,
+        });
         assert!(text.contains("Usable: 200 ms"), "{text}");
         assert!(text.contains("Total of"), "{text}");
         assert!(!text.contains(exe.parent().unwrap().to_str().unwrap()));
