@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lumiera (fanferly)
+'use strict';
+/* The few WebDriver calls the Linux scripts need, through tauri-driver. */
+const { spawn } = require('child_process');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function start(application, env = process.env, port = 4444) {
+  const driver = spawn(process.env.TAURI_DRIVER || 'tauri-driver', ['--port', String(port), '--native-port', String(port + 1)], { env, stdio: ['ignore', 'inherit', 'inherit'] });
+  const base = `http://127.0.0.1:${port}`;
+  const call = async (method, path, body) => {
+    const res = await fetch(base + path, { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+    const json = await res.json();
+    if (!res.ok) throw new Error(`${path}: ${json.value?.message || res.status}`);
+    return json.value;
+  };
+  let session;
+  for (let i = 0; ; i++) {
+    try {
+      session = (await call('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application } } } })).sessionId;
+      break;
+    } catch (e) {
+      if (i > 50) { driver.kill(); throw e; }
+      await sleep(200);
+    }
+  }
+  const at = `/session/${session}`;
+  const run = (script, ...args) => call('POST', `${at}/execute/sync`, { script, args });
+  const until = async (script, what, timeout = 30000) => {
+    const end = Date.now() + timeout;
+    for (;;) {
+      const value = await run(script);
+      if (value) return value;
+      if (Date.now() > end) throw new Error(`Timed out: ${what}`);
+      await sleep(50);
+    }
+  };
+  /* Keys go to the element that has the focus, as from a keyboard. */
+  const type = (text) => call('POST', `${at}/actions`, {
+    actions: [{ type: 'key', id: 'kb', actions: [...text.replace(/\n/g, '\uE007')].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }],
+  });
+  const click = (selector) => run('const n = document.querySelector(arguments[0]); n.click(); return true;', selector);
+  const screenshot = async (file) => require('fs').writeFileSync(file, Buffer.from(await call('GET', `${at}/screenshot`), 'base64'));
+  const stop = async () => {
+    try { await call('DELETE', at); } finally { driver.kill(); }
+  };
+  return { run, until, type, click, screenshot, stop };
+}
+
+/* Text of the terminal that is on screen. */
+const ROWS = "return [...document.querySelectorAll('.term-pane.shown .xterm-rows > div')].map((d) => d.textContent).join('\\n')";
+
+module.exports = { start, sleep, ROWS };

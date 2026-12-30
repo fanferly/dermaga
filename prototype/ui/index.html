@@ -24,14 +24,14 @@
       <div id="terminals"></div>
       <form id="connect" autocomplete="off">
         <h1>SSH connection</h1>
-        <div class="row">
+        <div class="line">
           <label class="grow"><span>Host</span><input type="text" name="host" required maxlength="253" spellcheck="false"></label>
           <label class="port"><span>Port</span><input type="number" name="port" min="1" max="65535" value="22" required></label>
         </div>
         <label><span>User</span><input type="text" name="user" required maxlength="128" spellcheck="false"></label>
         <label><span>Sign in with</span><select name="auth"><option value="password">Password</option><option value="key">Private key</option></select></label>
         <label id="key-row" hidden><span>Key file</span>
-          <span class="row"><input type="text" name="keyPath" class="grow" spellcheck="false" maxlength="4096"><button type="button" id="btn-key">Choose…</button></span>
+          <span class="line"><input type="text" name="keyPath" class="grow" spellcheck="false" maxlength="4096"><button type="button" id="btn-key">Choose…</button></span>
         </label>
         <label><span id="secret-label">Password</span><input type="password" name="secret" maxlength="1024"></label>
         <p class="hint">Passwords and passphrases are not stored.</p>

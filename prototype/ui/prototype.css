@@ -18,7 +18,7 @@
 #connect h1 { font-size: 18px; margin: 0; }
 #connect label { display: flex; flex-direction: column; gap: 3px; }
 #connect label > span:first-child { color: var(--muted); font-size: 12px; }
-#connect .row { display: flex; gap: 8px; }
+#connect .line { display: flex; gap: 8px; }
 #connect .grow { flex: 1; min-width: 0; }
 #connect .port { width: 90px; }
 input[type=number] { background: var(--night); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; padding: 5px 8px; width: 100%; }
