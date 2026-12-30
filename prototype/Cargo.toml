@@ -9,7 +9,8 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [profile.release]
-opt-level = "s"
+# 3 rather than "s": about 2.5 MB larger, and transfers about twice as fast.
+opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
