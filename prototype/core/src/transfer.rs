@@ -114,7 +114,8 @@ fn read_at(file: &File, mut buffer: &mut [u8], mut offset: u64) -> std::io::Resu
         if n == 0 {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
-        buffer = &mut buffer[n..];
+        let rest = buffer;
+        buffer = &mut rest[n..];
         offset += n as u64;
     }
     Ok(())

@@ -64,6 +64,7 @@
       if (ok) values = inputs.map((i) => i.value);
       for (const i of inputs) i.value = '';
     }
+    await tab.ready;
     invoke('answer', { tab: tab.id, ask: id, values }).catch(() => {});
   }
 
@@ -93,9 +94,15 @@
       el('button', { class: 'icon', 'aria-label': 'Close tab', title: 'Close tab', onclick: () => close(tab) }, icon('x', 14)));
     $('#tablist').append(tab.item);
 
-    /* Input is sent one call after another, so that it arrives in order. */
-    let sending = Promise.resolve();
-    const send = (name, args) => { sending = sending.then(() => tab.id !== null && invoke(name, { tab: tab.id, ...args })).catch(() => {}); };
+    /*
+     * Input is sent one call after another, so that it arrives in order. What is typed or
+     * answered before the program has said the tab's number waits for it: ConPTY asks for
+     * the cursor position at once and stands still until it has the answer.
+     */
+    let known;
+    tab.ready = new Promise((resolve) => { known = resolve; });
+    let sending = tab.ready;
+    const send = (name, args) => { sending = sending.then(() => invoke(name, { tab: tab.id, ...args })).catch(() => {}); };
     term.onData((data) => {
       for (let i = 0; i < data.length; i += 65536) send('term_write', { data: data.slice(i, i + 65536) });
     });
@@ -124,6 +131,7 @@
       }
       tab.id = id;
       tabs.set(id, tab);
+      known();
       ack();
       send('term_resize', { cols: term.cols, rows: term.rows });
     };
@@ -155,7 +163,7 @@
 
   /* The tab id may arrive after the first message of the channel. */
   async function opened(tab) {
-    while (tab.id === null) await new Promise((r) => setTimeout(r, 10));
+    await tab.ready;
     list(tab, null);
   }
 
