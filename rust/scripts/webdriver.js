@@ -40,12 +40,21 @@ async function start(application, env = process.env, port = 4444) {
   const type = (text) => call('POST', `${at}/actions`, {
     actions: [{ type: 'key', id: 'kb', actions: [...text.replace(/\n/g, '\uE007')].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }],
   });
-  const click = (selector) => run('const n = document.querySelector(arguments[0]); n.click(); return true;', selector);
+  /* From one point of the window to another with the button held. */
+  const drag = (from, to) => call('POST', `${at}/actions`, {
+    actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', duration: 0, x: from.x, y: from.y },
+      { type: 'pointerDown', button: 0 },
+      { type: 'pointerMove', duration: 100, x: from.x + 10, y: from.y + 10 },
+      { type: 'pointerMove', duration: 300, x: to.x, y: to.y },
+      { type: 'pointerUp', button: 0 },
+    ] }],
+  });
   const screenshot = async (file) => require('fs').writeFileSync(file, Buffer.from(await call('GET', `${at}/screenshot`), 'base64'));
   const stop = async () => {
     try { await call('DELETE', at); } finally { driver.kill(); }
   };
-  return { run, until, type, click, screenshot, stop };
+  return { run, until, type, drag, screenshot, stop };
 }
 
 /* Text of the terminal that is on screen. */
