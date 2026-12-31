@@ -67,7 +67,10 @@ impl HostKeys {
         let data = self.data.lock().unwrap();
         let mut entries: Vec<_> = data.iter().collect();
         entries.sort_by(|a, b| a.0.cmp(b.0));
-        entries.into_iter().map(|(server, e)| json!({ "server": server, "type": text(e, "type"), "fingerprint": text(e, "fingerprint") })).collect()
+        entries
+            .into_iter()
+            .map(|(server, e)| json!({ "server": server, "type": text(e, "type"), "fingerprint": text(e, "fingerprint") }))
+            .collect()
     }
 
     /// One entry of the list, and only while it still holds that fingerprint.

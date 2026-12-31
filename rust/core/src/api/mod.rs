@@ -5,6 +5,8 @@
 //! so that all of it can be tested without one.
 
 mod library;
+mod probe;
+mod sessions;
 
 use crate::files::Notify;
 use crate::hostkeys::HostKeys;
@@ -13,7 +15,9 @@ use crate::secrets::{Cipher, Secrets};
 use crate::store::{Object, Store, Undo};
 use crate::Result;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What the page hides, because this version cannot do it yet.
@@ -73,11 +77,19 @@ enum Source {
     Old(Box<Old>),
 }
 
+#[cfg(windows)]
+pub(crate) use library::reg;
+
 pub struct App {
     pub(crate) cfg: Config,
     pub(crate) store: Mutex<Store>,
     pub(crate) secrets: Secrets,
-    pub(crate) hostkeys: HostKeys,
+    pub(crate) hostkeys: Arc<HostKeys>,
+    tabs: Mutex<HashMap<String, Arc<sessions::Tab>>>,
+    questions: Mutex<HashMap<u64, sessions::Question>>,
+    next_question: AtomicU64,
+    testing: Mutex<Option<probe::Testing>>,
+    browsing: Mutex<Option<probe::Browsing>>,
     sink: Mutex<Option<Sink>>,
     notices: Arc<Mutex<Vec<String>>>,
     late: Arc<Mutex<Option<Sink>>>,
@@ -130,7 +142,12 @@ impl App {
         Ok(Arc::new(App {
             store: Mutex::new(store),
             secrets,
-            hostkeys,
+            hostkeys: Arc::new(hostkeys),
+            tabs: Default::default(),
+            questions: Default::default(),
+            next_question: AtomicU64::new(1),
+            testing: Default::default(),
+            browsing: Default::default(),
             sink: Default::default(),
             notices,
             late,
@@ -142,6 +159,10 @@ impl App {
 
     /// The page (again) listens. What an earlier page had open is closed.
     pub fn subscribe(self: &Arc<Self>, sink: Sink) {
+        if lock(&self.sink).is_some() {
+            self.drop_probes();
+            self.drop_all_tabs();
+        }
         *lock(&self.sink) = Some(sink.clone());
         *lock(&self.late) = Some(sink);
     }
@@ -153,13 +174,38 @@ impl App {
         }
     }
 
+    pub(crate) fn emit_data(&self, tab: &str, bytes: Vec<u8>) {
+        let sink = lock(&self.sink).clone();
+        if let Some(sink) = sink {
+            sink(Event::Data { tab: tab.to_string(), bytes });
+        }
+    }
+
     /// A question that gets an answer (`ipcMain.handle`).
     pub async fn invoke(self: &Arc<Self>, channel: String, args: Vec<Value>) -> Result<Value> {
-        let app = self.clone();
-        /* Files, dialogs and key derivation may take a while. */
-        tokio::task::spawn_blocking(move || app.library(&channel, &args))
-            .await
-            .map_err(|_| "Something went wrong inside the program".to_string())?
+        let a = |i| arg(&args, i);
+        match channel.as_str() {
+            "session:open" => self.open_tab(a(0)),
+            "session:open-local" => self.open_local_tab(a(0)),
+            "local:shells" => Ok(self.local_shells()),
+            "session:connect" => self.connect_tab(a(0), a(1), a(2)),
+            "session:busy" => self.busy(a(0)).await,
+            "session:close" => self.close_tab(a(0)).await,
+            "session:cd" => self.change_folder(a(0), a(1)),
+            "session:cwd" => self.terminal_folder(a(0)).await,
+            "server:test" => self.test_server(a(0), a(1), a(2)).await,
+            "server:test-cancel" => self.stop_test(a(0)),
+            "browse:open" => self.browse_open(a(0), a(1), a(2), a(3)).await,
+            "browse:list" => self.browse_list(a(0), a(1)).await,
+            "browse:close" => self.browse_close(a(0)),
+            _ => {
+                let app = self.clone();
+                /* Files, dialogs and key derivation may take a while. */
+                tokio::task::spawn_blocking(move || app.library(&channel, &args))
+                    .await
+                    .map_err(|_| "Something went wrong inside the program".to_string())?
+            }
+        }
     }
 
     /// A message without an answer (`ipcMain.on`). Called in the order the page sends.
@@ -171,7 +217,8 @@ impl App {
                     self.cfg.host.clipboard_write(s);
                 }
             }
-            _ => {}
+            "prompt:reply" => self.reply(arg(args, 0), arg(args, 1)),
+            _ => self.terminal_message(channel, args),
         }
     }
 

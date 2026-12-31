@@ -198,7 +198,11 @@ fn field(nodes: &[Node], node: usize, name: &str) -> String {
     if let Some((_, v)) = nodes[node].attrs.iter().find(|(k, _)| k.to_lowercase() == lower) {
         return js::trim(v).to_string();
     }
-    nodes[node].children.iter().find(|&&c| nodes[c].tag.to_lowercase() == lower).map_or(String::new(), |&c| js::trim(&nodes[c].text).to_string())
+    nodes[node]
+        .children
+        .iter()
+        .find(|&&c| nodes[c].tag.to_lowercase() == lower)
+        .map_or(String::new(), |&c| js::trim(&nodes[c].text).to_string())
 }
 
 /// PuttyConType 4 is SSH. CLParams is only checked for the -ssh switch and is never kept.
@@ -303,7 +307,12 @@ pub fn mark_duplicates(items: &[Value], existing: &[Value]) -> Vec<Value> {
         if is_wsl(s) {
             format!("{}\n{}", any_user(s), text(s, "username"))
         } else {
-            format!("{}\n{}\n{}", text(s, "host").to_lowercase(), s.get("port").map_or_else(String::new, js::stringify), text(s, "username"))
+            format!(
+                "{}\n{}\n{}",
+                text(s, "host").to_lowercase(),
+                s.get("port").map_or_else(String::new, js::stringify),
+                text(s, "username")
+            )
         }
     };
     let mut seen = HashSet::new();

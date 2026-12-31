@@ -33,7 +33,8 @@ pub struct Secrets {
 }
 
 fn valid(v: &Value) -> bool {
-    v.get("version").and_then(Value::as_u64) == Some(2) && v.get("items").and_then(Value::as_object).is_some_and(|i| i.values().all(Value::is_object))
+    v.get("version").and_then(Value::as_u64) == Some(2)
+        && v.get("items").and_then(Value::as_object).is_some_and(|i| i.values().all(Value::is_object))
 }
 
 impl Secrets {
@@ -133,7 +134,8 @@ pub mod sealed {
     pub fn encrypt(key: &[u8; 32], aad: &str, plain: &[u8]) -> Result<Vec<u8>> {
         let nonce: [u8; 12] = crate::js::random();
         let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
-        let sealed = cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: plain, aad: aad.as_bytes() }).map_err(|_| "Encryption failed")?;
+        let sealed =
+            cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: plain, aad: aad.as_bytes() }).map_err(|_| "Encryption failed")?;
         Ok([nonce.as_slice(), &sealed].concat())
     }
 
@@ -169,7 +171,15 @@ pub mod platform {
             let ok = if protect {
                 CryptProtectData(&input, std::ptr::null(), extra, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
             } else {
-                CryptUnprotectData(&input, std::ptr::null_mut(), extra, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+                CryptUnprotectData(
+                    &input,
+                    std::ptr::null_mut(),
+                    extra,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut out,
+                )
             };
             if ok == 0 || out.pbData.is_null() {
                 return None;
@@ -305,7 +315,8 @@ mod tests {
         /* A value moved to another server or kind in the file is not opened. */
         let text = std::fs::read_to_string(&file).unwrap();
         let value: Value = serde_json::from_str(&text).unwrap();
-        let moved = json!({ "version": 2, "items": { "c": value["items"]["a"].clone(), "a": { "passphrase": value["items"]["a"]["password"] } } });
+        let moved =
+            json!({ "version": 2, "items": { "c": value["items"]["a"].clone(), "a": { "passphrase": value["items"]["a"]["password"] } } });
         std::fs::write(&file, moved.to_string()).unwrap();
         let again = Secrets::open(file.clone(), Arc::new(Fixed(true)), &notify).unwrap();
         assert!(again.get("c", "password").is_none() && again.get("a", "passphrase").is_none());

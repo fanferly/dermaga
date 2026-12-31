@@ -271,3 +271,8 @@ fn other_programs_are_read_alike() {
         assert_eq!(got, case["out"], "{case}");
     }
 }
+
+#[test]
+fn the_folder_query_is_the_same_command() {
+    assert_eq!(dermaga_next_core::cwd::command(), fixtures()["cwdCommand"].as_str().unwrap());
+}

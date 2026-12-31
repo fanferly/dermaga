@@ -10,10 +10,12 @@ use dermaga_next_core::api::{App, Config, Event};
 use dermaga_next_core::report::{now_ms, process_created};
 use dermaga_next_core::{oldimport, secrets};
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// The page starts (or starts again) to listen.
 #[tauri::command]
@@ -52,6 +54,41 @@ fn show_window(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+/* Set while the question is on screen. */
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Asks before open sessions or programs in local terminals are cut off.
+fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
+    let Some(core) = window.try_state::<Arc<App>>().map(|c| c.inner().clone()) else { return };
+    api.prevent_close();
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let window = window.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(detail) = core.quit_question().await else {
+            let _ = window.destroy();
+            return;
+        };
+        let question = format!("Quit {}?", window.package_info().name);
+        let closing = window.clone();
+        window
+            .dialog()
+            .message(detail)
+            .title(question)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Quit".into(), "Cancel".into()))
+            .parent(&window)
+            .show(move |quit| {
+                ASKING.store(false, Ordering::SeqCst);
+                if quit {
+                    let _ = closing.destroy();
+                }
+            });
+    });
 }
 
 fn main() {
@@ -116,6 +153,15 @@ fn main() {
             app.manage(core);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the program could not start");
+        .on_window_event(on_window_event)
+        .build(tauri::generate_context!())
+        .expect("the program could not start")
+        .run(|app, event| {
+            /* Whatever way the program ends, no shell of a local terminal stays behind. */
+            if let tauri::RunEvent::Exit = event {
+                if let Some(core) = app.try_state::<Arc<App>>() {
+                    core.end_all();
+                }
+            }
+        });
 }

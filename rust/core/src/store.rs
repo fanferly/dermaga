@@ -12,7 +12,8 @@ use std::sync::LazyLock;
 pub type Object = Map<String, Value>;
 
 pub const COLORS: [&str; 7] = ["orange", "yellow", "green", "teal", "blue", "purple", "pink"];
-const COLUMNS: [(&str, &[&str]); 2] = [("remote", &["size", "type", "mtime", "mode", "owner", "group", "link"]), ("local", &["size", "type", "mtime"])];
+const COLUMNS: [(&str, &[&str]); 2] =
+    [("remote", &["size", "type", "mtime", "mode", "owner", "group", "link"]), ("local", &["size", "type", "mtime"])];
 pub const MAX_BOOKMARKS: usize = 50;
 pub const MAX_ALL_BOOKMARKS: usize = 200;
 pub const MAX_RECENT: usize = 5;
@@ -158,7 +159,10 @@ fn clean_columns(input: Option<&Value>) -> Value {
         }
         let mut side_out = Object::new();
         if let Some(shown) = chosen.get("shown").and_then(Value::as_array) {
-            side_out.insert("shown".into(), ids.iter().filter(|id| shown.iter().any(|s| s.as_str() == Some(id))).map(|id| Value::from(*id)).collect());
+            side_out.insert(
+                "shown".into(),
+                ids.iter().filter(|id| shown.iter().any(|s| s.as_str() == Some(id))).map(|id| Value::from(*id)).collect(),
+            );
         }
         side_out.insert("widths".into(), widths.into());
         out.insert(side.into(), side_out.into());
@@ -171,7 +175,11 @@ pub fn is_kept_path(p: &str) -> bool {
 }
 
 fn is_place_key(key: &str) -> bool {
-    key == "@local" || (!key.is_empty() && key.len() <= 64 && key != "__proto__" && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+    key == "@local"
+        || (!key.is_empty()
+            && key.len() <= 64
+            && key != "__proto__"
+            && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
 }
 
 fn clean_places(input: Option<&Value>, max: usize) -> Value {
@@ -543,8 +551,13 @@ impl Store {
                 added.push(None);
                 continue;
             };
-            let names: Vec<String> =
-                item.get("folderPath").and_then(Value::as_array).into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
+            let names: Vec<String> = item
+                .get("folderPath")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|n| n.as_str().map(String::from))
+                .collect();
             let id = js::new_id();
             let mut server = Object::new();
             server.insert("id".into(), id.clone().into());
@@ -605,8 +618,15 @@ impl Store {
         if list.iter().any(|p| p == folder) {
             return Ok(());
         }
-        let all: usize =
-            self.settings.get("bookmarks").and_then(Value::as_object).into_iter().flatten().filter_map(|(_, l)| l.as_array()).map(Vec::len).sum();
+        let all: usize = self
+            .settings
+            .get("bookmarks")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, l)| l.as_array())
+            .map(Vec::len)
+            .sum();
         if list.len() >= MAX_BOOKMARKS || all >= MAX_ALL_BOOKMARKS {
             return Err("There is no room for more bookmarks. Remove some first.".into());
         }
@@ -657,8 +677,18 @@ impl Store {
             self.settings.insert("localSplit".into(), js::num(n.clamp(0.25, 0.75)));
         }
         for k in [
-            "panelOpen", "showHidden", "followTerminal", "localOpen", "localShowHidden", "sidebarCollapsed", "updateCheck", "updatePrereleases",
-            "pinLocal", "keepDates", "notifyTransfers", "tabColors",
+            "panelOpen",
+            "showHidden",
+            "followTerminal",
+            "localOpen",
+            "localShowHidden",
+            "sidebarCollapsed",
+            "updateCheck",
+            "updatePrereleases",
+            "pinLocal",
+            "keepDates",
+            "notifyTransfers",
+            "tabColors",
         ] {
             if let Some(Value::Bool(b)) = patch.get(k) {
                 self.settings.insert(k.into(), (*b).into());

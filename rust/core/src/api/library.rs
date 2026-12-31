@@ -343,7 +343,8 @@ impl App {
             .filter_map(|i| i.as_u64().and_then(|i| usize::try_from(i).ok()))
             .filter(|i| *i < pending.items.len() && seen.insert(*i))
             .collect();
-        let items: Vec<Value> = chosen.iter().map(|i| importers::restrict_import(&pending.items[*i], include_keys, cfg!(windows))).collect();
+        let items: Vec<Value> =
+            chosen.iter().map(|i| importers::restrict_import(&pending.items[*i], include_keys, cfg!(windows))).collect();
         match &pending.source {
             Source::List => {
                 let added = lock(&self.store).import_servers(&items, &Object::new())?;

@@ -23,8 +23,23 @@ const MAX_SMALL: u64 = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
 /// Settings that are about the look of the window.
 const APPEARANCE: [&str; 17] = [
-    "fontSize", "sidebarWidth", "panelWidth", "panelOpen", "showHidden", "followTerminal", "localSplit", "termHeight", "sidebarCollapsed", "columns",
-    "splitDirection", "tabColors", "activityHeight", "pinLocal", "keepDates", "concurrency", "defaultShell",
+    "fontSize",
+    "sidebarWidth",
+    "panelWidth",
+    "panelOpen",
+    "showHidden",
+    "followTerminal",
+    "localSplit",
+    "termHeight",
+    "sidebarCollapsed",
+    "columns",
+    "splitDirection",
+    "tabColors",
+    "activityHeight",
+    "pinLocal",
+    "keepDates",
+    "concurrency",
+    "defaultShell",
 ];
 
 /// Opens what the system protected for Electron (DPAPI on Windows).
@@ -55,7 +70,9 @@ fn read_value(file: &Path, max: u64) -> Option<Value> {
 }
 
 fn plain_id(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| !s.is_empty() && s.len() <= 64 && *s != "__proto__" && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+    v.as_str().filter(|s| {
+        !s.is_empty() && s.len() <= 64 && *s != "__proto__" && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    })
 }
 
 struct Group {
@@ -276,7 +293,9 @@ impl Old {
                 /* No room left is no reason to stop. */
                 let _ = store.add_bookmark(name, folder);
             }
-            for folder in places("recent", name).iter().filter_map(Value::as_str).take(crate::store::MAX_RECENT).collect::<Vec<_>>().iter().rev() {
+            for folder in
+                places("recent", name).iter().filter_map(Value::as_str).take(crate::store::MAX_RECENT).collect::<Vec<_>>().iter().rev()
+            {
                 store.add_recent(name, folder)?;
             }
         }

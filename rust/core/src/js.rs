@@ -229,7 +229,10 @@ mod tests {
 
     #[test]
     fn behaves_like_javascript() {
-        assert_eq!(stringify(&json!({"b": 1.0, "2": 1e3, "1": "\u{1}\u{2028}", "a": [0.5, -0.0]})), "{\"1\":\"\\u0001\u{2028}\",\"2\":1000,\"b\":1,\"a\":[0.5,0]}");
+        assert_eq!(
+            stringify(&json!({"b": 1.0, "2": 1e3, "1": "\u{1}\u{2028}", "a": [0.5, -0.0]})),
+            "{\"1\":\"\\u0001\u{2028}\",\"2\":1000,\"b\":1,\"a\":[0.5,0]}"
+        );
         assert_eq!(pretty(&json!({"a": [], "b": {}, "c": [1]})), "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1\n  ]\n}");
         assert_eq!(number(Some(&json!(" 0x16 "))), 22.0);
         assert_eq!(number(Some(&json!(null))), 0.0);

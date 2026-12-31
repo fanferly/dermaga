@@ -16,6 +16,7 @@ const { createStore, cleanServer } = require('../../src/core/store');
 const exchange = require('../../src/core/exchange');
 const importers = require('../../src/core/importers');
 const { isNetworkPath } = require('../../src/core/paths');
+const { CWD_COMMAND } = require('../../src/core/cwd');
 
 const attempt = (work) => {
   try {
@@ -234,6 +235,7 @@ async function build() {
     mtputty: xml.map((text) => ({ text, ...importers.parseMtputty(text, mt) })),
     decode: bytes.map((b) => ({ bytes: b.toString('base64'), text: importers.decodeText(b) })),
     duplicates: { existing, incoming, out: importers.markDuplicates(incoming, existing) },
+    cwdCommand: CWD_COMMAND,
     network: paths.map((p) => ({ path: p, win32: isNetworkPath(p, 'win32'), linux: isNetworkPath(p, 'linux') })),
     restrict,
   };

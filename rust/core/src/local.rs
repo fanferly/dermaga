@@ -1,94 +1,97 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lumiera (fanferly)
-//! A terminal on this computer through a pseudo-terminal (ConPTY on Windows). Shells are
-//! started from full paths, never looked up in PATH.
+//! A terminal on this computer through a pseudo-terminal (ConPTY on Windows).
 
-use crate::ssh::Input;
+use crate::ptree::{self, Run};
+use crate::shells::{environment, Shell};
 use crate::Result;
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, PtySize};
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
-#[derive(Clone)]
-pub struct Shell {
-    pub id: &'static str,
-    pub name: String,
-    pub file: PathBuf,
-    pub args: Vec<&'static str>,
-}
+const OSC_KEEP: usize = 4096;
 
-#[cfg(windows)]
-pub fn shells() -> Vec<Shell> {
-    let var = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
-    /* The Store version of PowerShell 7 is a link that only the link itself shows. */
-    let there = |p: &Path| p.symlink_metadata().is_ok();
-    let system = var("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()).join("System32");
-    let mut out = Vec::new();
-    let pwsh = [var("ProgramW6432"), var("ProgramFiles")]
-        .into_iter()
-        .flatten()
-        .map(|p| p.join("PowerShell\\7\\pwsh.exe"))
-        .chain(var("LOCALAPPDATA").map(|p| p.join("Microsoft\\WindowsApps\\pwsh.exe")))
-        .find(|p| there(p));
-    if let Some(file) = pwsh {
-        out.push(Shell { id: "pwsh", name: "PowerShell 7".into(), file, args: vec![] });
-    }
-    /* Text is exchanged as UTF-8; the user's profile is not touched. */
-    let utf8 = "$OutputEncoding=[Console]::InputEncoding=[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding";
-    let powershell = system.join("WindowsPowerShell\\v1.0\\powershell.exe");
-    if there(&powershell) {
-        out.push(Shell { id: "powershell", name: "Windows PowerShell".into(), file: powershell, args: vec!["-NoExit", "-Command", utf8] });
-    }
-    let cmd = system.join("cmd.exe");
-    if there(&cmd) {
-        out.push(Shell { id: "cmd", name: "Command Prompt".into(), file: cmd, args: vec!["/K", "chcp 65001 >nul"] });
-    }
-    out
-}
-
-/// The shell of the account, else $SHELL, else /bin/sh.
-#[cfg(not(windows))]
-pub fn shells() -> Vec<Shell> {
-    use std::os::unix::fs::MetadataExt;
-    let uid = std::fs::metadata("/proc/self").map(|m| m.uid()).ok();
-    let account = std::fs::read_to_string("/etc/passwd").ok().and_then(|text| {
-        text.lines().find_map(|line| {
-            let fields: Vec<&str> = line.split(':').collect();
-            (fields.len() == 7 && fields[2].parse().ok() == uid).then(|| PathBuf::from(fields[6]))
-        })
-    });
-    let usable = |p: &PathBuf| p.is_absolute() && p.exists() && !p.ends_with("nologin") && !p.ends_with("false");
-    [account, std::env::var_os("SHELL").map(PathBuf::from), Some("/bin/sh".into())]
-        .into_iter()
-        .flatten()
-        .find(usable)
-        .map(|file| Shell {
-            id: "login",
-            name: file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shell".into()),
-            file,
-            args: vec!["-l"],
-        })
-        .into_iter()
-        .collect()
+/// What the window sends to a terminal.
+pub enum Input {
+    Data(Vec<u8>),
+    Resize(u16, u16),
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
 }
 
-pub struct Local {
-    killer: Box<dyn ChildKiller + Send + Sync>,
+pub struct Started {
+    pub run: Run,
+    /// The folder a shell on Windows last reported.
+    pub folder: Arc<Mutex<PathBuf>>,
 }
 
-impl Local {
-    /// Ends the shell.
-    pub fn kill(&mut self) {
-        let _ = self.killer.kill();
+/// The folder a shell reports on its own (OSC 9;9 or OSC 7). Output is not to be trusted, so
+/// only a folder on a drive is taken: never a network path.
+pub fn osc_folder(text: &str) -> Option<String> {
+    static FOLDER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("\x1b\\](?:9;9;\"?([^\x07\x1b\"]*)\"?|7;file://[^/\x07\x1b]*/([^\x07\x1b]*))(?:\x07|\x1b\\\\)")
+            .expect("a pattern")
+    });
+    static DRIVE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new("(?i)^[a-z]:\\\\[^\\x00-\\x1f\\x7f<>:\"|?*]*$").expect("a pattern"));
+    FOLDER
+        .captures_iter(text)
+        .filter_map(|m| {
+            let value = match (m.get(1), m.get(2)) {
+                (Some(plain), _) => plain.as_str().to_string(),
+                (None, Some(url)) => percent_decoded(url.as_str())?,
+                _ => return None,
+            };
+            let value = value.replace('/', "\\");
+            DRIVE.is_match(&value).then_some(value)
+        })
+        .last()
+}
+
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut bytes = text.bytes();
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let hex = [bytes.next()?, bytes.next()?];
+            out.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+        } else {
+            out.push(b);
+        }
     }
+    String::from_utf8(out).ok()
+}
+
+/// The folder of the shell in front on Linux: a shell started from the first one counts.
+#[cfg(unix)]
+pub fn linux_folder(pid: u32) -> Option<String> {
+    let link = |p: u32| {
+        let path = std::fs::read_link(format!("/proc/{p}/cwd")).ok()?.to_str()?.to_string();
+        Some(path.strip_suffix(" (deleted)").map(String::from).unwrap_or(path))
+    };
+    let mut found = link(pid);
+    let mut at = ptree::stat_of(pid).and_then(|s| u32::try_from(s.tpgid).ok()).unwrap_or(0);
+    for _ in 0..20 {
+        if at <= 1 || at == pid {
+            break;
+        }
+        let Some(stat) = ptree::stat_of(at) else { break };
+        let is_shell = ["bash", "sh", "dash", "zsh", "ksh", "ksh93", "mksh", "ash", "fish", "csh", "tcsh"].contains(&stat.comm.as_str());
+        if let Some(path) = link(at).filter(|_| is_shell) {
+            found = Some(path);
+            break;
+        }
+        at = stat.ppid;
+    }
+    found.filter(|p| !p.chars().any(|c| c < ' ' || c == '\u{7f}'))
 }
 
 /// Starts a shell. Output goes to `output`; `ended` is called once with how it finished.
+/// The pseudo-terminal is closed when `input` is dropped or the shell has ended.
 pub fn open(
     shell: &Shell,
     home: &Path,
@@ -97,7 +100,7 @@ pub fn open(
     mut input: mpsc::UnboundedReceiver<Input>,
     output: mpsc::Sender<Vec<u8>>,
     ended: impl FnOnce(String) + Send + 'static,
-) -> Result<Local> {
+) -> Result<Started> {
     let fail = |e: &dyn std::fmt::Display| format!("Could not start {}: {e}", shell.name);
     if !shell.file.is_absolute() {
         return Err(fail(&"not a full path"));
@@ -106,31 +109,40 @@ pub fn open(
     let mut command = CommandBuilder::new(&shell.file);
     command.args(&shell.args);
     command.cwd(home);
-    command.env("COLORTERM", "truecolor");
-    if cfg!(not(windows)) {
-        command.env("TERM", "xterm-256color");
-        let locale = ["LC_ALL", "LC_CTYPE", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
-        if matches!(locale.as_deref(), None | Some("C" | "POSIX")) {
-            command.env_remove("LC_ALL");
-            command.env("LC_CTYPE", "C.UTF-8");
-        }
+    command.env_clear();
+    for (key, value) in environment(std::env::vars_os()) {
+        command.env(key, value);
     }
     let mut child = pair.slave.spawn_command(command).map_err(|e| fail(&e))?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(|e| fail(&e))?;
     let mut writer = pair.master.take_writer().map_err(|e| fail(&e))?;
-    let killer = child.clone_killer();
+    let pid = child.process_id().unwrap_or(0);
+    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let run = Run { pid, started, stamp: ptree::stamp_of(pid) };
 
+    let folder = Arc::new(Mutex::new(home.to_path_buf()));
+    let watched = (cfg!(windows) && matches!(shell.family, "powershell" | "cmd")).then(|| folder.clone());
     std::thread::spawn(move || {
         let mut buffer = vec![0; 16 * 1024];
+        let mut tail: Vec<u8> = Vec::new();
         while let Ok(n) = reader.read(&mut buffer) {
-            if n == 0 || output.blocking_send(buffer[..n].to_vec()).is_err() {
+            if n == 0 {
+                break;
+            }
+            if let Some(folder) = &watched {
+                tail.extend_from_slice(&buffer[..n]);
+                tail.drain(..tail.len().saturating_sub(OSC_KEEP));
+                if let Some(found) = osc_folder(&String::from_utf8_lossy(&tail)) {
+                    *folder.lock().unwrap() = found.into();
+                }
+            }
+            if output.blocking_send(buffer[..n].to_vec()).is_err() {
                 break;
             }
         }
     });
-    /* Writing can block while the shell is busy, so it has its own thread. The pseudo-terminal
-     * is closed when the tab is, or when the shell has ended. */
+    /* Writing can block while the shell is busy, so it has its own thread. */
     let (exited_tx, mut exited) = tokio::sync::oneshot::channel::<()>();
     let master = pair.master;
     let runtime = tokio::runtime::Handle::current();
@@ -160,11 +172,28 @@ pub fn open(
     });
     std::thread::spawn(move || {
         let note = match child.wait() {
-            Ok(status) => format!("Process ended (exit {})", status.exit_code()),
-            Err(_) => "Process ended".to_string(),
+            Ok(status) => match status.signal() {
+                Some(signal) => format!("Process ended (signal {signal})"),
+                None => format!("Process ended (exit {})", status.exit_code()),
+            },
+            Err(_) => "Process ended (exit unknown)".to_string(),
         };
         let _ = exited_tx.send(());
         ended(note);
     });
-    Ok(Local { killer })
+    Ok(Started { run, folder })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_folder_on_a_drive_is_taken_from_the_output() {
+        assert_eq!(osc_folder("a\x1b]9;9;\"C:\\Users\\demo\"\x07b").as_deref(), Some("C:\\Users\\demo"));
+        assert_eq!(osc_folder("\x1b]7;file://pc/C:/a%20b\x1b\\").as_deref(), Some("C:\\a b"));
+        for bad in ["\x1b]9;9;\\\\host\\share\x07", "\x1b]9;9;C:\\a|b\x07", "\x1b]9;9;relative\x07", "plain"] {
+            assert_eq!(osc_folder(bad), None, "{bad:?}");
+        }
+    }
 }

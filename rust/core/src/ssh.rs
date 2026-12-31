@@ -1,65 +1,158 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lumiera (fanferly)
-//! SSH connections through russh: host key check, sign-in, shell and SFTP channels.
+//! SSH through russh: algorithms, the host key check, signing in and the channels. The
+//! behaviour and the messages are those of `src/core/session.js`.
 
-use crate::knownhosts::{HostKey, KnownHosts};
-use crate::validate::{self, server_text};
-use crate::Result;
+use crate::hostkeys::{HostKey, HostKeys};
 use futures::future::BoxFuture;
 use russh::client::{self, AuthResult, KeyboardInteractiveAuthResponse as Kbd};
 use russh::keys::{Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
-use russh::{ChannelMsg, MethodKind};
+use russh::{MethodKind, MethodSet};
+use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 pub const MAX_PROMPTS: usize = 10;
 pub const MAX_ROUNDS: usize = 10;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const KEEPALIVE: Duration = Duration::from_secs(20);
-const MAX_KEY_FILE: u64 = 1024 * 1024;
-const REFUSED_CHANGED: &str = "Host key has CHANGED. Connection refused.";
+const CHANGED: &str = "Host key has CHANGED. Connection refused.";
 
-/// A question to the user.
-#[derive(Clone, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum Question {
-    HostKey { host: String, port: u16, r#type: String, fingerprint: String },
-    Keyboard { title: String, instructions: String, prompts: Vec<Line> },
+/// Asks the window: the kind of question and what it is about. `Value::Null` means cancelled.
+pub type Prompter = Arc<dyn Fn(&'static str, Value) -> BoxFuture<'static, Value> + Send + Sync>;
+
+/// Why a sign-in did not happen. `cancelled`: the user's choice, not a failure.
+#[derive(Debug, Clone)]
+pub struct Failure {
+    pub message: String,
+    pub cancelled: bool,
+    /// The server said no to the password or key.
+    pub rejected: bool,
 }
 
-#[derive(Clone, serde::Serialize)]
-pub struct Line {
-    pub prompt: String,
-    pub echo: bool,
+impl Failure {
+    pub fn error(message: impl Into<String>) -> Self {
+        Failure { message: message.into(), cancelled: false, rejected: false }
+    }
+
+    pub fn cancelled(message: impl Into<String>) -> Self {
+        Failure { message: message.into(), cancelled: true, rejected: false }
+    }
 }
 
-/// Asks the user; `None` means cancelled. A trusted host key is any answer at all.
-pub type Asker = Arc<dyn Fn(Question) -> BoxFuture<'static, Option<Vec<Zeroizing<String>>>> + Send + Sync>;
+/* Control characters except tab and new line, and the ones that reorder text. */
+fn unsafe_char(c: char) -> bool {
+    matches!(c, '\0'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
 
-pub enum Auth {
+/// Text from a server, made safe to show.
+pub fn server_text(value: &str, max: usize) -> String {
+    value.chars().filter(|c| !unsafe_char(*c)).take(max).collect()
+}
+
+pub enum Credential {
     Password(Zeroizing<String>),
-    Key { path: std::path::PathBuf, passphrase: Zeroizing<String> },
+    Key(Arc<PrivateKey>),
 }
 
-pub struct Target {
-    pub host: String,
+pub struct Attempt<'a> {
+    pub host: &'a str,
     pub port: u16,
-    pub user: String,
-    pub auth: Auth,
+    pub user: &'a str,
+    /// Old algorithms are offered too, after the modern ones.
+    pub legacy: bool,
+    pub credential: &'a Credential,
+    /// What every question says about the server.
+    pub who: Value,
+    pub hostkeys: Arc<HostKeys>,
+    pub prompt: Prompter,
 }
 
-struct Handler {
+fn with(who: &Value, extra: Value) -> Value {
+    let mut out = who.clone();
+    if let (Some(out), Value::Object(extra)) = (out.as_object_mut(), extra) {
+        out.extend(extra);
+    }
+    out
+}
+
+/// The default lists without anything that uses SHA-1 or CBC; with `legacy` those follow the
+/// modern ones. A saved host key type goes first, so that the same key is offered again.
+fn preferred(legacy: bool, known: Option<&HostKey>) -> russh::Preferred {
+    use russh::{cipher, kex, mac};
+    let default = russh::Preferred::DEFAULT;
+    let mut kex_order: Vec<kex::Name> = default.kex.iter().copied().filter(|k| !k.as_ref().ends_with("sha1")).collect();
+    let mut key: Vec<Algorithm> = default.key.iter().filter(|a| **a != Algorithm::Rsa { hash: None }).cloned().collect();
+    let mut ciphers: Vec<cipher::Name> = default.cipher.iter().copied().filter(|c| !c.as_ref().ends_with("-cbc")).collect();
+    let mut macs: Vec<mac::Name> =
+        default.mac.iter().copied().filter(|m| !m.as_ref().starts_with("hmac-sha1") && m.as_ref() != "none").collect();
+    if legacy {
+        kex_order.extend([kex::DH_GEX_SHA1, kex::DH_G14_SHA1, kex::DH_G1_SHA1]);
+        key.push(Algorithm::Rsa { hash: None });
+        ciphers.extend([cipher::AES_128_CBC, cipher::AES_192_CBC, cipher::AES_256_CBC, cipher::TRIPLE_DES_CBC]);
+        macs.push(mac::HMAC_SHA1);
+    }
+    if let Some(known) = known {
+        key.sort_by_key(|a| {
+            let name = a.as_str();
+            !(name == known.r#type || (known.r#type == "ssh-rsa" && name.starts_with("rsa-sha2-")))
+        });
+    }
+    russh::Preferred { kex: kex_order.into(), key: key.into(), cipher: ciphers.into(), mac: macs.into(), ..default }
+}
+
+fn io_text(e: &std::io::Error) -> String {
+    use std::io::ErrorKind as K;
+    match e.kind() {
+        K::ConnectionRefused => "Connection refused".into(),
+        K::HostUnreachable => "Host unreachable".into(),
+        K::NetworkUnreachable => "Network unreachable".into(),
+        K::TimedOut => "Connection timed out".into(),
+        K::ConnectionReset => "Connection reset by the server".into(),
+        K::UnexpectedEof | K::ConnectionAborted | K::BrokenPipe => "The server closed the connection".into(),
+        _ => server_text(&e.to_string(), 200),
+    }
+}
+
+fn error_text(e: &russh::Error, legacy: bool) -> String {
+    match e {
+        russh::Error::IO(io) => io_text(io),
+        russh::Error::NoCommonAlgo { kind, .. } => {
+            let what = match kind {
+                russh::AlgorithmKind::Kex => "key exchange algorithm",
+                russh::AlgorithmKind::Key => "host key format",
+                russh::AlgorithmKind::Cipher => "cipher",
+                russh::AlgorithmKind::Compression => "compression",
+                russh::AlgorithmKind::Mac => "MAC",
+            };
+            let hint = if legacy { "" } else { ". This may be an old server: try \"Allow old, weaker encryption\" in its settings." };
+            format!("Handshake failed: no matching {what}{hint}")
+        }
+        russh::Error::Disconnect | russh::Error::HUP => "The server closed the connection".into(),
+        other => server_text(&other.to_string(), 300),
+    }
+}
+
+pub struct Handler {
     host: String,
     port: u16,
-    known: Arc<KnownHosts>,
-    ask: Asker,
+    who: Value,
+    hostkeys: Arc<HostKeys>,
+    prompt: Prompter,
     /// Set while a dialog is open: that time does not count against the time limit.
     waiting: Arc<AtomicBool>,
-    refusal: Arc<Mutex<Option<String>>>,
+    refusal: Arc<Mutex<Option<Failure>>>,
     ended: Arc<Mutex<Option<String>>>,
+    legacy: bool,
+}
+
+impl Handler {
+    fn refuse(&self, failure: Failure) -> std::result::Result<bool, russh::Error> {
+        *self.refusal.lock().unwrap() = Some(failure);
+        Ok(false)
+    }
 }
 
 impl client::Handler for Handler {
@@ -67,44 +160,45 @@ impl client::Handler for Handler {
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> std::result::Result<bool, Self::Error> {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
-            *self.refusal.lock().unwrap() = Some("Host certificates are not supported.".into());
-            return Ok(false);
+            return self.refuse(Failure::error("Host certificates are not supported."));
         };
         let seen = HostKey { r#type: key.algorithm().as_str().to_string(), fingerprint: key.fingerprint(HashAlg::Sha256).to_string() };
-        if let Some(known) = self.known.get(&self.host, self.port) {
+        if let Some(known) = self.hostkeys.get(&self.host, self.port) {
             if known.fingerprint == seen.fingerprint {
                 return Ok(true);
             }
-            *self.refusal.lock().unwrap() = Some(format!(
-                "{REFUSED_CHANGED} Saved: {} {}. Offered: {} {}.",
-                known.r#type, known.fingerprint, seen.r#type, seen.fingerprint
-            ));
-            return Ok(false);
+            /* Said, not asked: this connection is refused whatever the answer is. */
+            let data = json!({ "type": seen.r#type, "fingerprint": seen.fingerprint, "oldType": known.r#type, "oldFingerprint": known.fingerprint });
+            let asked = (self.prompt)("hostkey-changed", with(&self.who, data));
+            let (hostkeys, host, port) = (self.hostkeys.clone(), self.host.clone(), self.port);
+            tokio::spawn(async move {
+                if asked.await["remove"] == true {
+                    let _ = hostkeys.remove(&host, port);
+                }
+            });
+            return self.refuse(Failure::error(CHANGED));
         }
         self.waiting.store(true, Ordering::SeqCst);
-        let answer = (self.ask)(Question::HostKey {
-            host: self.host.clone(),
-            port: self.port,
-            r#type: seen.r#type.clone(),
-            fingerprint: seen.fingerprint.clone(),
-        })
-        .await;
+        let answer = (self.prompt)("hostkey", with(&self.who, json!({ "type": seen.r#type, "fingerprint": seen.fingerprint }))).await;
         self.waiting.store(false, Ordering::SeqCst);
-        if answer.is_none() {
-            *self.refusal.lock().unwrap() = Some("Host key was not trusted".into());
-            return Ok(false);
+        if answer != true {
+            return self.refuse(Failure::cancelled("Host key was not trusted"));
         }
-        if let Err(e) = self.known.set(&self.host, self.port, seen) {
-            *self.refusal.lock().unwrap() = Some(e);
-            return Ok(false);
+        if let Err(e) = self.hostkeys.set(&self.host, self.port, &seen) {
+            return self.refuse(Failure::error(e));
         }
         Ok(true)
     }
 
     async fn disconnected(&mut self, reason: client::DisconnectReason<Self::Error>) -> std::result::Result<(), Self::Error> {
         let text = match &reason {
-            client::DisconnectReason::ReceivedDisconnect(_) => "The server closed the connection".to_string(),
-            client::DisconnectReason::Error(e) => format!("Connection lost ({})", server_text(&e.to_string(), 200)),
+            client::DisconnectReason::ReceivedDisconnect(_) => "Connection lost".to_string(),
+            /* A connection that is simply gone. */
+            client::DisconnectReason::Error(russh::Error::Disconnect | russh::Error::HUP) => "Connection lost".to_string(),
+            client::DisconnectReason::Error(russh::Error::IO(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                "Connection lost".to_string()
+            }
+            client::DisconnectReason::Error(e) => error_text(e, self.legacy),
         };
         self.ended.lock().unwrap().get_or_insert(text);
         match reason {
@@ -115,18 +209,20 @@ impl client::Handler for Handler {
 }
 
 /// Gives up after `CONNECT_TIMEOUT` of waiting for the server; dialogs do not count.
-async fn limited<T>(work: impl std::future::Future<Output = T>, waiting: &AtomicBool) -> Result<T> {
+async fn limited<T>(work: impl std::future::Future<Output = T>, waiting: &AtomicBool) -> Option<T> {
     tokio::pin!(work);
     let step = Duration::from_millis(100);
     let mut spent = Duration::ZERO;
     loop {
         tokio::select! {
-            out = &mut work => return Ok(out),
+            out = &mut work => return Some(out),
             _ = tokio::time::sleep(step) => {
-                if !waiting.load(Ordering::SeqCst) {
+                if waiting.load(Ordering::SeqCst) {
+                    spent = Duration::ZERO;
+                } else {
                     spent += step;
                     if spent >= CONNECT_TIMEOUT {
-                        return Err("Connection timed out".into());
+                        return None;
                     }
                 }
             }
@@ -134,195 +230,130 @@ async fn limited<T>(work: impl std::future::Future<Output = T>, waiting: &Atomic
     }
 }
 
-/// The saved key type goes first, so that a server with several keys offers the same one.
-fn preferred(known: Option<&HostKey>) -> russh::Preferred {
-    let mut preferred = russh::Preferred::DEFAULT;
-    let mut order: Vec<Algorithm> = preferred.key.to_vec();
-    /* russh offers SHA-1 host signatures by default; this program does not. */
-    order.retain(|a| *a != Algorithm::Rsa { hash: None });
-    if let Some(known) = known {
-        order.sort_by_key(|a| {
-            let name = a.as_str();
-            let same = name == known.r#type || (known.r#type == "ssh-rsa" && name.starts_with("rsa-sha2-"));
-            !same
-        });
-    }
-    preferred.key = order.into();
-    preferred
-}
-
-fn error_text(e: &russh::Error) -> String {
-    match e {
-        russh::Error::IO(io) => match io.kind() {
-            std::io::ErrorKind::ConnectionRefused => "Connection refused".into(),
-            std::io::ErrorKind::ConnectionReset => "Connection reset by the server".into(),
-            _ => server_text(&io.to_string(), 200),
-        },
-        russh::Error::NoCommonAlgo { kind, .. } => {
-            format!("The server only offers old or unknown algorithms ({kind:?}). It is not connected to.")
-        }
-        other => server_text(&other.to_string(), 300),
-    }
-}
-
-pub fn load_key(path: &std::path::Path, passphrase: &str) -> Result<PrivateKey> {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let fail = |why: String| format!("Cannot use key file \"{}\": {why}", server_text(&name, 100));
-    let meta = std::fs::metadata(path).map_err(|e| fail(e.kind().to_string()))?;
-    if !meta.is_file() || meta.len() > MAX_KEY_FILE {
-        return Err(fail("not a key file".into()));
-    }
-    let text = Zeroizing::new(std::fs::read_to_string(path).map_err(|e| fail(e.kind().to_string()))?);
-    if text.starts_with("PuTTY-User-Key-File-") {
-        return Err(fail("PuTTY keys are not supported; export an OpenSSH key".into()));
-    }
-    let password = (!passphrase.is_empty()).then_some(passphrase);
-    russh::keys::decode_secret_key(&text, password).map_err(|e| {
-        let locked = text.contains("ENCRYPTED") || matches!(e, russh::keys::Error::KeyIsEncrypted);
-        if passphrase.is_empty() && locked {
-            fail("enter its passphrase".into())
-        } else if password.is_some() {
-            fail(format!("wrong passphrase, or a format that is not supported ({e})"))
-        } else {
-            fail(e.to_string())
-        }
-    })
-}
-
+/// A signed-in connection.
 pub struct Connection {
-    handle: client::Handle<Handler>,
-    ended: Arc<Mutex<Option<String>>>,
+    pub handle: client::Handle<Handler>,
+    /// Why the connection ended, once it has.
+    pub ended: Arc<Mutex<Option<String>>>,
 }
 
-pub async fn connect(target: Target, known: Arc<KnownHosts>, ask: Asker) -> Result<Connection> {
+impl Connection {
+    pub async fn close(&self) {
+        let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "", "").await;
+    }
+}
+
+/// One connection with one password or key.
+pub async fn connect(attempt: Attempt<'_>) -> std::result::Result<Connection, Failure> {
     let waiting = Arc::new(AtomicBool::new(false));
-    let refusal = Arc::new(Mutex::new(None));
-    let ended = Arc::new(Mutex::new(None));
-    let key = match &target.auth {
-        Auth::Key { path, passphrase } => Some(load_key(path, passphrase)?),
-        Auth::Password(_) => None,
-    };
-    let mut config = client::Config::default();
-    config.preferred = preferred(known.get(&target.host, target.port).as_ref());
-    config.keepalive_interval = Some(KEEPALIVE);
-    config.keepalive_max = 3;
-    config.nodelay = true;
-    let handler = Handler {
-        host: target.host.clone(),
-        port: target.port,
-        known,
-        ask: ask.clone(),
-        waiting: waiting.clone(),
-        refusal: refusal.clone(),
-        ended: ended.clone(),
-    };
-    let refused = |e: russh::Error| refusal.lock().unwrap().take().unwrap_or_else(|| error_text(&e));
-    let socket = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect((target.host.as_str(), target.port)))
-        .await
-        .map_err(|_| "Connection timed out".to_string())?
-        .map_err(|e| refused(e.into()))?;
-    let _ = socket.set_nodelay(true);
-    let mut handle = limited(client::connect_stream(Arc::new(config), socket, handler), &waiting).await?.map_err(refused)?;
-    sign_in(&mut handle, &target, key, &ask, &waiting).await?;
-    Ok(Connection { handle, ended })
-}
-
-/// A step of the sign-in under the time limit.
-async fn step<T, E: std::fmt::Display>(
-    work: impl std::future::Future<Output = std::result::Result<T, E>>,
-    waiting: &AtomicBool,
-) -> Result<T> {
-    limited(work, waiting).await?.map_err(|e| server_text(&e.to_string(), 300))
+    let refusal: Arc<Mutex<Option<Failure>>> = Default::default();
+    let refused = refusal.clone();
+    let work = sign_in(&attempt, waiting.clone(), refusal);
+    let out = limited(work, &waiting).await.unwrap_or_else(|| Err(Failure::error("Connection timed out")));
+    /* What this program refused says more than how the connection then broke. */
+    out.map_err(|e| refused.lock().unwrap().take().unwrap_or(e))
 }
 
 async fn sign_in(
+    attempt: &Attempt<'_>,
+    waiting: Arc<AtomicBool>,
+    refusal: Arc<Mutex<Option<Failure>>>,
+) -> std::result::Result<Connection, Failure> {
+    let legacy = attempt.legacy;
+    let failed = |e: russh::Error| Failure::error(error_text(&e, legacy));
+    let ended: Arc<Mutex<Option<String>>> = Default::default();
+    let mut config = client::Config::default();
+    config.preferred = preferred(legacy, attempt.hostkeys.get(attempt.host, attempt.port).as_ref());
+    config.keepalive_interval = Some(KEEPALIVE);
+    config.keepalive_max = 3;
+    config.nodelay = true;
+    if legacy {
+        config.gex = client::GexParams::new(2048, 3072, 8192).map_err(failed)?;
+    }
+    let handler = Handler {
+        host: attempt.host.into(),
+        port: attempt.port,
+        who: attempt.who.clone(),
+        hostkeys: attempt.hostkeys.clone(),
+        prompt: attempt.prompt.clone(),
+        waiting: waiting.clone(),
+        refusal,
+        ended: ended.clone(),
+        legacy,
+    };
+    let addresses: Vec<_> =
+        tokio::net::lookup_host((attempt.host, attempt.port)).await.map_err(|_| Failure::error("Host not found"))?.collect();
+    if addresses.is_empty() {
+        return Err(Failure::error("Host not found"));
+    }
+    let socket = tokio::net::TcpStream::connect(addresses.as_slice()).await.map_err(|e| Failure::error(io_text(&e)))?;
+    let _ = socket.set_nodelay(true);
+    let mut handle = client::connect_stream(Arc::new(config), socket, handler).await.map_err(failed)?;
+    authenticate(&mut handle, attempt, &waiting).await?;
+    Ok(Connection { handle, ended })
+}
+
+async fn authenticate(
     handle: &mut client::Handle<Handler>,
-    target: &Target,
-    key: Option<PrivateKey>,
-    ask: &Asker,
+    attempt: &Attempt<'_>,
     waiting: &AtomicBool,
-) -> Result<()> {
-    let user = target.user.as_str();
-    let (mut methods, mut partial) = match step(handle.authenticate_none(user), waiting).await? {
+) -> std::result::Result<(), Failure> {
+    let legacy = attempt.legacy;
+    let failed = |e: russh::Error| Failure::error(error_text(&e, legacy));
+    let user = attempt.user;
+    let (password, key) = match attempt.credential {
+        Credential::Password(p) => (Some(p), None),
+        Credential::Key(k) => (None, Some(k)),
+    };
+    let rejected = || Failure {
+        message: if key.is_some() { "The server rejected this key" } else { "Authentication failed" }.into(),
+        cancelled: false,
+        rejected: true,
+    };
+    let mut state: (MethodSet, bool) = match handle.authenticate_none(user).await.map_err(failed)? {
         AuthResult::Success => return Ok(()),
         AuthResult::Failure { remaining_methods, partial_success } => (remaining_methods, partial_success),
     };
-    let failed = if key.is_some() { "The server rejected this key" } else { "Authentication failed" };
-    let password = match &target.auth {
-        Auth::Password(p) => Some(p),
-        Auth::Key { .. } => None,
-    };
-    let mut tried_password = false;
-    let result = if let Some(key) = key {
-        if !methods.contains(&MethodKind::PublicKey) {
-            return Err("The server does not take keys.".into());
-        }
-        /* RSA is only ever signed with SHA-2. */
-        let hash = if key.algorithm().is_rsa() {
-            step(handle.best_supported_rsa_hash(), waiting).await?.flatten().or(Some(HashAlg::Sha256))
-        } else {
-            None
-        };
-        Some(step(handle.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash)), waiting).await?)
-    } else if let (Some(password), true) = (password, methods.contains(&MethodKind::Password)) {
-        tried_password = true;
-        Some(step(handle.authenticate_password(user, password.as_str()), waiting).await?)
-    } else {
-        None
-    };
-    match result {
-        Some(AuthResult::Success) => return Ok(()),
-        Some(AuthResult::Failure { remaining_methods, partial_success }) => {
-            methods = remaining_methods;
-            partial = partial_success;
-        }
-        None => {}
-    }
-    /* One password attempt per connection, unless the server asks for a further step. */
-    if !methods.contains(&MethodKind::KeyboardInteractive) || (!partial && (tried_password || password.is_none())) {
-        return Err(failed.into());
-    }
-    let mut reply = step(handle.authenticate_keyboard_interactive_start(user, None::<String>), waiting).await?;
-    let mut rounds = 0;
-    let mut filled = false;
+    let (mut tried_key, mut tried_password, mut tried_keyboard) = (false, false, false);
     loop {
-        let (name, instructions, prompts) = match reply {
-            Kbd::Success => return Ok(()),
-            Kbd::Failure { .. } => return Err("Authentication failed".into()),
-            Kbd::InfoRequest { name, instructions, prompts } => (name, instructions, prompts),
+        let (methods, partial) = (&state.0, state.1);
+        let result = match (key, password) {
+            (Some(key), _) if !tried_key && methods.contains(&MethodKind::PublicKey) => {
+                tried_key = true;
+                let hash = if key.algorithm().is_rsa() {
+                    match handle.best_supported_rsa_hash().await.map_err(failed)? {
+                        Some(Some(hash)) => Some(hash),
+                        /* SHA-1 signatures only for old servers that offer nothing better. */
+                        _ if legacy => None,
+                        _ => Some(HashAlg::Sha256),
+                    }
+                } else {
+                    None
+                };
+                handle.authenticate_publickey(user, PrivateKeyWithHashAlg::new(key.clone(), hash)).await.map_err(failed)?
+            }
+            (_, Some(password)) if !tried_password && methods.contains(&MethodKind::Password) => {
+                tried_password = true;
+                handle.authenticate_password(user, password.as_str()).await.map_err(failed)?
+            }
+            /* One password attempt per connection, unless the server asks for a further step. */
+            _ if !tried_keyboard
+                && methods.contains(&MethodKind::KeyboardInteractive)
+                && (partial || !tried_password)
+                && (partial || key.is_none()) =>
+            {
+                tried_keyboard = true;
+                match keyboard(handle, attempt, password, waiting).await? {
+                    Some(result) => result,
+                    None => return Ok(()),
+                }
+            }
+            _ => return Err(rejected()),
         };
-        rounds += 1;
-        if rounds > MAX_ROUNDS {
-            return Err(format!("The server asked for answers more than {MAX_ROUNDS} times, so the connection was stopped"));
-        }
-        if prompts.len() > MAX_PROMPTS {
-            return Err(format!(
-                "The server asked {} questions at once (at most {MAX_PROMPTS} are accepted), so the connection was stopped",
-                prompts.len()
-            ));
-        }
-        let mut answers: Vec<String> = Vec::new();
-        let only_password = match (password, prompts.as_slice()) {
-            (Some(p), [only]) if !filled && !only.echo && is_password_question(&only.prompt) => Some(p),
-            _ => None,
+        state = match result {
+            AuthResult::Success => return Ok(()),
+            AuthResult::Failure { remaining_methods, partial_success } => (remaining_methods, partial_success),
         };
-        if let Some(p) = only_password {
-            filled = true;
-            answers.push(p.to_string());
-        } else if !prompts.is_empty() {
-            let question = Question::Keyboard {
-                title: server_text(&name, 200),
-                instructions: server_text(&instructions, 2000),
-                prompts: prompts.iter().map(|p| Line { prompt: server_text(&p.prompt, 300), echo: p.echo }).collect(),
-            };
-            waiting.store(true, Ordering::SeqCst);
-            let given = ask(question).await;
-            waiting.store(false, Ordering::SeqCst);
-            let given = given.ok_or("Connection cancelled")?;
-            answers.extend(given.iter().take(prompts.len()).map(|a| a.to_string()));
-            answers.resize(prompts.len(), String::new());
-        }
-        reply = step(handle.authenticate_keyboard_interactive_respond(answers), waiting).await?;
     }
 }
 
@@ -331,88 +362,59 @@ fn is_password_question(prompt: &str) -> bool {
     p.contains("password") && !["one-time", "one time", "onetime", "otp", "code", "token", "new password"].iter().any(|w| p.contains(w))
 }
 
-/// What the window sends to a terminal.
-pub enum Input {
-    Data(Vec<u8>),
-    Resize(u16, u16),
-}
-
-impl Connection {
-    /// Why the connection ended, when it has.
-    pub fn ended(&self) -> Option<String> {
-        self.ended.lock().unwrap().clone()
-    }
-
-    /// Opens a shell. Output goes to `output` until the shell ends; the result says how.
-    pub async fn shell(
-        &self,
-        cols: u16,
-        rows: u16,
-        mut input: mpsc::UnboundedReceiver<Input>,
-        output: mpsc::Sender<Vec<u8>>,
-    ) -> Result<impl std::future::Future<Output = String> + Send + 'static> {
-        let fail = |e: russh::Error| format!("Could not open a shell: {}", error_text(&e));
-        let channel = self.handle.channel_open_session().await.map_err(fail)?;
-        channel.request_pty(false, "xterm-256color", cols.into(), rows.into(), 0, 0, &[]).await.map_err(fail)?;
-        channel.request_shell(false).await.map_err(fail)?;
-        let (mut read, write) = channel.split();
-        let writer = tokio::spawn(async move {
-            while let Some(message) = input.recv().await {
-                let sent = match message {
-                    Input::Data(data) => write.data_bytes(data).await,
-                    Input::Resize(cols, rows) => write.window_change(cols.into(), rows.into(), 0, 0).await,
-                };
-                if sent.is_err() {
-                    break;
-                }
+/// Keyboard-interactive. `None`: signed in.
+async fn keyboard(
+    handle: &mut client::Handle<Handler>,
+    attempt: &Attempt<'_>,
+    password: Option<&Zeroizing<String>>,
+    waiting: &AtomicBool,
+) -> std::result::Result<Option<AuthResult>, Failure> {
+    let legacy = attempt.legacy;
+    let failed = |e: russh::Error| Failure::error(error_text(&e, legacy));
+    let mut reply = handle.authenticate_keyboard_interactive_start(attempt.user, None::<String>).await.map_err(failed)?;
+    let mut rounds = 0;
+    let mut filled = false;
+    loop {
+        let (name, instructions, prompts) = match reply {
+            Kbd::Success => return Ok(None),
+            Kbd::Failure { remaining_methods, partial_success } => {
+                return Ok(Some(AuthResult::Failure { remaining_methods, partial_success }))
             }
-            let _ = write.close().await;
-        });
-        let ended = self.ended.clone();
-        Ok(async move {
-            let mut note = None;
-            'read: while let Some(message) = read.wait().await {
-                match message {
-                    ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                        /* russh joins waiting packets; in pieces the flow control stays exact. */
-                        for piece in data.chunks(crate::flow::PIECE) {
-                            if output.send(piece.to_vec()).await.is_err() {
-                                break 'read;
-                            }
-                        }
-                    }
-                    ChannelMsg::ExitStatus { exit_status } => note = Some(format!("Session ended (exit {exit_status})")),
-                    ChannelMsg::ExitSignal { signal_name, .. } => note = Some(format!("Session ended ({signal_name:?})")),
-                    ChannelMsg::Close => break,
-                    _ => {}
-                }
-            }
-            writer.abort();
-            /* The handler is told why a moment after the channels close. */
-            if note.is_none() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-            note.or_else(|| ended.lock().unwrap().clone()).unwrap_or_else(|| "Connection lost".into())
-        })
+            Kbd::InfoRequest { name, instructions, prompts } => (name, instructions, prompts),
+        };
+        rounds += 1;
+        if rounds > MAX_ROUNDS {
+            return Err(Failure::error(format!(
+                "The server asked for answers more than {MAX_ROUNDS} times, so the connection was stopped"
+            )));
+        }
+        if prompts.len() > MAX_PROMPTS {
+            return Err(Failure::error(format!(
+                "The server asked {} questions at once (at most {MAX_PROMPTS} are accepted), so the connection was stopped",
+                prompts.len()
+            )));
+        }
+        let only_password = match (password, prompts.as_slice()) {
+            (Some(p), [only]) if !filled && !only.echo && is_password_question(&only.prompt) => Some(p),
+            _ => None,
+        };
+        let mut answers: Vec<String> = Vec::new();
+        if let Some(p) = only_password {
+            filled = true;
+            answers.push(p.to_string());
+        } else if !prompts.is_empty() {
+            let data = json!({
+                "title": server_text(&name, 200),
+                "instructions": server_text(&instructions, 2000),
+                "prompts": prompts.iter().map(|p| json!({ "prompt": server_text(&p.prompt, 300), "echo": p.echo })).collect::<Vec<_>>(),
+            });
+            waiting.store(true, Ordering::SeqCst);
+            let given = (attempt.prompt)("keyboard", with(&attempt.who, data)).await;
+            waiting.store(false, Ordering::SeqCst);
+            let Value::Array(given) = given else { return Err(Failure::cancelled("Connection cancelled")) };
+            answers.extend(given.iter().take(prompts.len()).map(|a| a.as_str().unwrap_or("").to_string()));
+            answers.resize(prompts.len(), String::new());
+        }
+        reply = handle.authenticate_keyboard_interactive_respond(answers).await.map_err(failed)?;
     }
-
-    pub async fn sftp(&self) -> Result<crate::sftp::Sftp> {
-        let fail = |e: russh::Error| format!("Could not open SFTP: {}", error_text(&e));
-        let channel = self.handle.channel_open_session().await.map_err(fail)?;
-        channel.request_subsystem(true, "sftp").await.map_err(fail)?;
-        crate::sftp::Sftp::start(channel.into_stream()).await
-    }
-
-    pub async fn close(&self) {
-        let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "", "").await;
-    }
-}
-
-/// The form's fields after checks.
-pub fn target(host: &str, port: u32, user: &str, auth: Auth) -> Result<Target> {
-    let (Auth::Password(secret) | Auth::Key { passphrase: secret, .. }) = &auth;
-    if secret.len() > validate::MAX_SECRET {
-        return Err("The password or passphrase is too long.".into());
-    }
-    Ok(Target { host: validate::host(host)?, port: validate::port(port)?, user: validate::user(user)?, auth })
 }

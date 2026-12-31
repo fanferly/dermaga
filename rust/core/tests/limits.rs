@@ -2,17 +2,14 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 //! A server that asks too much is left. OpenSSH cannot be made to do this, so the server is
 //! russh's own.
+mod common;
 
-use dermaga_next_core::knownhosts::KnownHosts;
-use dermaga_next_core::ssh::{self, Asker, Auth};
-use russh::keys::ssh_key::LineEnding;
-use russh::keys::{Algorithm, PrivateKey};
+use common::Harness;
 use russh::server::{self, Auth as Reply};
 use russh::{MethodKind, MethodSet};
+use serde_json::{json, Value};
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use zeroize::Zeroizing;
 
 struct Greedy {
     prompts: usize,
@@ -28,8 +25,7 @@ impl server::Handler for Greedy {
 }
 
 async fn serve(prompts: usize) -> u16 {
-    let key = PrivateKey::random(&mut russh::keys::key::safe_rng(), Algorithm::Ed25519).unwrap();
-    let _ = key.to_openssh(LineEnding::LF);
+    let key = russh::keys::PrivateKey::random(&mut russh::keys::key::safe_rng(), russh::keys::Algorithm::Ed25519).unwrap();
     let mut config = server::Config::default();
     config.methods = MethodSet::from(&[MethodKind::KeyboardInteractive][..]);
     config.keys = vec![key];
@@ -46,25 +42,31 @@ async fn serve(prompts: usize) -> u16 {
     port
 }
 
+/// Returns the note under the terminal, how often the user was asked and the longest text.
 async fn attempt(prompts: usize) -> (String, usize, usize) {
     let port = serve(prompts).await;
-    let file = std::env::temp_dir().join(format!("proto-known-{}-{prompts}.json", std::process::id()));
-    let known = Arc::new(KnownHosts::open(file.clone()).unwrap());
-    let asked = Arc::new(AtomicUsize::new(0));
-    let longest = Arc::new(AtomicUsize::new(0));
-    let (a, l) = (asked.clone(), longest.clone());
-    let ask: Asker = Arc::new(move |question| {
-        if let ssh::Question::Keyboard { instructions, prompts, .. } = &question {
-            a.fetch_add(1, Ordering::SeqCst);
-            l.fetch_max(instructions.len(), Ordering::SeqCst);
-            assert!(prompts.iter().all(|p| p.prompt == "Code[2J: "), "text is cleaned");
-        }
-        Box::pin(async { Some(vec![Zeroizing::new("1".to_string())]) })
+    let data = std::env::temp_dir().join(format!("dnext-limits-{}-{prompts}", std::process::id()));
+    let h = Harness::new(data.clone());
+    h.answer(|kind, data| {
+        Some(match kind {
+            "hostkey" => json!(true),
+            "password" => json!({ "value": "x" }),
+            "keyboard" => {
+                assert_eq!(data["prompts"][0]["prompt"], "Code[2J: ", "text is cleaned");
+                json!(["1"])
+            }
+            _ => Value::Null,
+        })
     });
-    let target = ssh::target("127.0.0.1", port.into(), "nobody", Auth::Password(Zeroizing::new("x".into()))).unwrap();
-    let error = ssh::connect(target, known, ask).await.err().unwrap();
-    let _ = std::fs::remove_file(file);
-    (error, asked.load(Ordering::SeqCst), longest.load(Ordering::SeqCst))
+    let input = json!({ "host": "127.0.0.1", "port": port, "username": "nobody", "auth": "ask" });
+    let id = h.ok("server:save", json!([input, null])).await;
+    let (_, status, note) = h.connect(id.as_str().unwrap()).await;
+    assert_eq!(status, "error");
+    let seen = h.seen.lock().unwrap();
+    let keyboard: Vec<_> = seen.questions.iter().filter(|(k, _)| k == "keyboard").collect();
+    let longest = keyboard.iter().map(|(_, d)| d["instructions"].as_str().unwrap().len()).max().unwrap_or(0);
+    let _ = std::fs::remove_dir_all(data);
+    (note, keyboard.len(), longest)
 }
 
 #[tokio::test(flavor = "multi_thread")]

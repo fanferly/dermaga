@@ -85,7 +85,10 @@ fn old_folder(dir: &Path) {
                 server("../x", json!({})),
             ] }),
     );
-    write("secrets.json", json!({ "web": { "password": v10("web-secret-é") }, "key": { "passphrase": v10("phrase-secret") }, "ask": { "password": v10("never") }, "broken": { "password": STANDARD.encode("v10 not sealed at all, too short?") } }));
+    write(
+        "secrets.json",
+        json!({ "web": { "password": v10("web-secret-é") }, "key": { "passphrase": v10("phrase-secret") }, "ask": { "password": v10("never") }, "broken": { "password": STANDARD.encode("v10 not sealed at all, too short?") } }),
+    );
     write("Local State", json!({ "os_crypt": { "encrypted_key": STANDARD.encode([b"DPAPI".as_slice(), &MASTER].concat()) } }));
     write(
         "settings.json",
@@ -133,7 +136,10 @@ fn brings_everything_over_and_leaves_the_old_folder_alone() {
     assert_eq!(data["folders"].as_array().unwrap().len(), 3);
     assert_eq!(data["folders"][0], json!({ "id": "g1", "name": "Work", "parentId": null, "color": "blue" }));
     let web = store.server("web").unwrap();
-    assert_eq!((web["folderId"].as_str(), web["favorite"].as_bool(), web["legacyAlgorithms"].as_bool()), (Some("g2"), Some(true), Some(true)));
+    assert_eq!(
+        (web["folderId"].as_str(), web["favorite"].as_bool(), web["legacyAlgorithms"].as_bool()),
+        (Some("g2"), Some(true), Some(true))
+    );
     assert_eq!(store.server("key").unwrap()["keyPath"], "\\\\nas.example.test\\keys\\id");
     assert_eq!(secrets.get("web", "password").unwrap().as_str(), "web-secret-é");
     assert_eq!(secrets.get("key", "passphrase").unwrap().as_str(), "phrase-secret");

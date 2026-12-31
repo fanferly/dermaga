@@ -20,8 +20,22 @@ const MIN_PASSWORD: usize = 10;
 pub const MAX_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
 const MAX_SECRET: usize = 4096;
-const SERVER_FIELDS: [&str; 14] =
-    ["id", "kind", "distro", "name", "folderId", "host", "port", "username", "auth", "keyPath", "startDir", "startInTerminal", "legacyAlgorithms", "note"];
+const SERVER_FIELDS: [&str; 14] = [
+    "id",
+    "kind",
+    "distro",
+    "name",
+    "folderId",
+    "host",
+    "port",
+    "username",
+    "auth",
+    "keyPath",
+    "startDir",
+    "startInTerminal",
+    "legacyAlgorithms",
+    "note",
+];
 const WRONG: &str = "Wrong file password, or the file has been changed.";
 const BROKEN: &str = "This is not a valid Dermaga connections file.";
 
@@ -65,7 +79,8 @@ pub fn build_export(data: &Value, secrets: Option<&Object>, password: &str) -> R
     if secrets.is_some() {
         check_password(password)?;
     }
-    let pick = |o: &Value, keys: &[&str]| -> Object { keys.iter().filter_map(|k| o.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect() };
+    let pick =
+        |o: &Value, keys: &[&str]| -> Object { keys.iter().filter_map(|k| o.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect() };
     let list = |key: &str| data.get(key).and_then(Value::as_array).into_iter().flatten();
     let folders: Vec<Value> = list("folders")
         .map(|f| {
@@ -92,7 +107,9 @@ pub fn build_export(data: &Value, secrets: Option<&Object>, password: &str) -> R
         let aad = js::stringify(&file);
         let plain = Zeroizing::new(js::stringify(&Value::Object(secrets.clone())));
         let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key.as_ref()));
-        let sealed = cipher.encrypt(Nonce::from_slice(&iv), Payload { msg: plain.as_bytes(), aad: aad.as_bytes() }).map_err(|_| "Encryption failed")?;
+        let sealed = cipher
+            .encrypt(Nonce::from_slice(&iv), Payload { msg: plain.as_bytes(), aad: aad.as_bytes() })
+            .map_err(|_| "Encryption failed")?;
         let (body, tag) = sealed.split_at(sealed.len() - 16);
         file["secrets"] = json!({
             "kdf": "scrypt", "N": n, "r": r, "p": p,
@@ -119,7 +136,10 @@ fn lenient_base64(text: &str) -> Vec<u8> {
     }
     /* The bits left over in the last character are not data. */
     let config = base64::engine::GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true);
-    let engine = base64::engine::GeneralPurpose::new(&base64::alphabet::STANDARD, config.with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent));
+    let engine = base64::engine::GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        config.with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
+    );
     engine.decode(&clean).or_else(|_| STANDARD_NO_PAD.decode(&clean)).unwrap_or_default()
 }
 
@@ -143,7 +163,16 @@ fn read_envelope(s: &Value, aad: String) -> Result<Envelope> {
             _ => Ok(out),
         }
     };
-    Ok(Envelope { n, r, p, salt: bytes("salt", Some(16))?, iv: bytes("iv", Some(12))?, tag: bytes("tag", Some(16))?, data: bytes("data", None)?, aad })
+    Ok(Envelope {
+        n,
+        r,
+        p,
+        salt: bytes("salt", Some(16))?,
+        iv: bytes("iv", Some(12))?,
+        tag: bytes("tag", Some(16))?,
+        data: bytes("data", None)?,
+        aad,
+    })
 }
 
 /// Checks the whole file and every field, without deriving any key.
@@ -165,7 +194,9 @@ pub fn parse_exchange(text: &str) -> Result<Parsed> {
     let mut order: Vec<&str> = Vec::new();
     let mut folders: HashMap<&str, &Value> = HashMap::new();
     for f in folder_list {
-        let (Some(id), Some(name)) = (f.get("id").and_then(Value::as_str), f.get("name").and_then(Value::as_str)) else { return Err(BROKEN.into()) };
+        let (Some(id), Some(name)) = (f.get("id").and_then(Value::as_str), f.get("name").and_then(Value::as_str)) else {
+            return Err(BROKEN.into());
+        };
         if js::trim(name).is_empty() {
             return Err(BROKEN.into());
         }
@@ -298,7 +329,13 @@ pub fn collect_secrets(data: &Value, secrets: &Secrets) -> Result<Object> {
 /// Adds the chosen items as new servers; nothing that exists is changed. With a file
 /// password everything is decrypted before the first write, so a wrong one saves nothing.
 /// Returns (servers, passwords).
-pub fn apply_import(parsed: &Parsed, items: &[Value], password: Option<&str>, store: &mut Store, secrets: &Secrets) -> Result<(usize, usize)> {
+pub fn apply_import(
+    parsed: &Parsed,
+    items: &[Value],
+    password: Option<&str>,
+    store: &mut Store,
+    secrets: &Secrets,
+) -> Result<(usize, usize)> {
     let passwords = match (password, &parsed.envelope) {
         (Some(password), Some(envelope)) if secrets.available() => decrypt_secrets(envelope, password)?,
         _ => HashMap::new(),

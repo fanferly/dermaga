@@ -3,12 +3,16 @@
 //! A private OpenSSH server on a localhost port with a throwaway user. Linux, run as root.
 #![allow(dead_code)]
 
-use dermaga_next_core::knownhosts::KnownHosts;
-use dermaga_next_core::ssh::{self, Asker, Auth, Connection, Question};
+use dermaga_next_core::api::{App, Config, Dialog, Event, Host};
+use dermaga_next_core::secrets::{sealed, Cipher};
+use dermaga_next_core::Result;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 pub fn run(cmd: &str, args: &[&str]) -> String {
@@ -59,10 +63,10 @@ fn nonce() -> String {
 impl Sshd {
     pub fn start(options: Options) -> Sshd {
         let id = nonce();
-        let dir = std::env::temp_dir().join(format!("proto-sshd-{id}"));
+        let dir = std::env::temp_dir().join(format!("dnext-sshd-{id}"));
         std::fs::create_dir_all(&dir).unwrap();
         run("chmod", &["755", dir.to_str().unwrap()]);
-        let user = format!("pt{}", &id[id.len().saturating_sub(10)..]);
+        let user = format!("dn{}", &id[id.len().saturating_sub(10)..]);
         let password = format!("Pw-{id}-test");
         let home = dir.join("home");
         static USERS: Mutex<()> = Mutex::new(());
@@ -165,22 +169,6 @@ impl Sshd {
     pub fn own(&self, path: &Path) {
         run("chown", &["-R", "-h", &format!("{}:{}", self.user, self.user), path.to_str().unwrap()]);
     }
-
-    pub fn known(&self) -> Arc<KnownHosts> {
-        Arc::new(KnownHosts::open(self.dir.join("known.json")).unwrap())
-    }
-
-    pub async fn connect(&self, auth: Auth, known: Arc<KnownHosts>, ask: Asker) -> Result<Connection, String> {
-        ssh::connect(ssh::target("127.0.0.1", self.port.into(), &self.user, auth)?, known, ask).await
-    }
-
-    pub async fn login(&self) -> Connection {
-        self.connect(self.password_auth(), self.known(), trusting().0).await.unwrap()
-    }
-
-    pub fn password_auth(&self) -> Auth {
-        Auth::Password(Zeroizing::new(self.password.clone()))
-    }
 }
 
 impl Drop for Sshd {
@@ -194,26 +182,213 @@ impl Drop for Sshd {
     }
 }
 
-/// Trusts host keys and answers nothing else; the list says what was asked.
-pub fn trusting() -> (Asker, Arc<Mutex<Vec<String>>>) {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let log = asked.clone();
-    let ask: Asker = Arc::new(move |question| {
-        let answer = match &question {
-            Question::HostKey { fingerprint, .. } => {
-                log.lock().unwrap().push(format!("hostkey {fingerprint}"));
-                Some(vec![])
-            }
-            Question::Keyboard { prompts, .. } => {
-                log.lock().unwrap().push(format!("keyboard {}", prompts.len()));
-                None
-            }
-        };
-        Box::pin(async move { answer })
-    });
-    (ask, asked)
+/// Keeps secrets in memory-only encryption, in place of DPAPI or the keyring.
+pub struct TestCipher;
+
+impl Cipher for TestCipher {
+    fn available(&self) -> bool {
+        true
+    }
+    fn encrypt(&self, aad: &str, plain: &[u8]) -> Result<Vec<u8>> {
+        sealed::encrypt(&[7; 32], aad, plain)
+    }
+    fn decrypt(&self, aad: &str, data: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        sealed::decrypt(&[7; 32], aad, data)
+    }
 }
 
-pub fn key_auth(path: &Path, passphrase: &str) -> Auth {
-    Auth::Key { path: path.to_path_buf(), passphrase: Zeroizing::new(passphrase.to_string()) }
+/// Stands for the window: files are the ones the test names.
+#[derive(Default)]
+pub struct TestHost {
+    pub home: PathBuf,
+    pub pick: Mutex<Option<PathBuf>>,
+}
+
+impl Host for TestHost {
+    fn open_file(&self, _: Dialog) -> Option<PathBuf> {
+        self.pick.lock().unwrap().clone()
+    }
+    fn save_file(&self, _: Dialog) -> Option<PathBuf> {
+        self.pick.lock().unwrap().clone()
+    }
+    fn clipboard_read(&self) -> String {
+        String::new()
+    }
+    fn clipboard_write(&self, _: &str) {}
+    fn home_dir(&self) -> PathBuf {
+        self.home.clone()
+    }
+    fn documents_dir(&self) -> PathBuf {
+        self.home.clone()
+    }
+    fn startup_info(&self) -> Value {
+        json!({ "rows": [], "text": "" })
+    }
+}
+
+/// How the "user" answers a question; `None` leaves it open.
+pub type Answer = Box<dyn FnMut(&str, &Value) -> Option<Value> + Send>;
+
+#[derive(Default)]
+pub struct Seen {
+    pub questions: Vec<(String, Value)>,
+    pub cancelled: Vec<u64>,
+    pub status: Vec<(String, String, String)>,
+    pub output: HashMap<String, Vec<u8>>,
+    pub ack: bool,
+}
+
+/// The program without a window: what the page would send and receive.
+pub struct Harness {
+    pub app: Arc<App>,
+    pub host: Arc<TestHost>,
+    pub seen: Arc<Mutex<Seen>>,
+    pub answer: Arc<Mutex<Answer>>,
+    pub data: PathBuf,
+}
+
+/// Trusts host keys and answers nothing else: every other question is cancelled.
+pub fn trusting() -> Answer {
+    Box::new(|kind, _| Some(if kind == "hostkey" { json!(true) } else { Value::Null }))
+}
+
+impl Harness {
+    pub fn new(data: PathBuf) -> Harness {
+        std::fs::create_dir_all(data.join("home")).unwrap();
+        let host = Arc::new(TestHost { home: data.join("home"), pick: Default::default() });
+        let app = App::new(Config {
+            data_dir: data.join("data"),
+            old_dir: None,
+            name: "Dermaga Next".into(),
+            version: "0.0.0".into(),
+            cipher: Arc::new(TestCipher),
+            unprotect: None,
+            host: host.clone(),
+        })
+        .unwrap();
+        let seen = Arc::new(Mutex::new(Seen { ack: true, ..Default::default() }));
+        let answer: Arc<Mutex<Answer>> = Arc::new(Mutex::new(trusting()));
+        let (weak, log, user) = (Arc::downgrade(&app), seen.clone(), answer.clone());
+        app.subscribe(Arc::new(move |event| {
+            let Some(app) = weak.upgrade() else { return };
+            match event {
+                Event::Data { tab, bytes } => {
+                    let length = bytes.len();
+                    let ack = {
+                        let mut seen = log.lock().unwrap();
+                        seen.output.entry(tab.clone()).or_default().extend(bytes);
+                        seen.ack
+                    };
+                    if ack {
+                        app.send("session:ack", &[tab.into(), length.into()]);
+                    }
+                }
+                Event::Json { channel: "session:status", args } => {
+                    let text = |i: usize| args[i].as_str().unwrap().to_string();
+                    log.lock().unwrap().status.push((text(0), text(1), text(2)));
+                }
+                Event::Json { channel: "prompt:show", args } => {
+                    let q = &args[0];
+                    let kind = q["kind"].as_str().unwrap().to_string();
+                    log.lock().unwrap().questions.push((kind.clone(), q["data"].clone()));
+                    let reply = (user.lock().unwrap())(&kind, &q["data"]);
+                    if let Some(reply) = reply {
+                        app.send("prompt:reply", &[q["id"].clone(), reply]);
+                    }
+                }
+                Event::Json { channel: "prompt:cancel", args } => log.lock().unwrap().cancelled.push(args[0].as_u64().unwrap()),
+                _ => {}
+            }
+        }));
+        Harness { app, host, seen, answer, data }
+    }
+
+    pub fn answer(&self, answer: impl FnMut(&str, &Value) -> Option<Value> + Send + 'static) {
+        *self.answer.lock().unwrap() = Box::new(answer);
+    }
+
+    pub async fn call(&self, channel: &str, args: Value) -> Result<Value> {
+        self.app.invoke(channel.into(), args.as_array().unwrap().clone()).await
+    }
+
+    pub async fn ok(&self, channel: &str, args: Value) -> Value {
+        self.call(channel, args).await.unwrap_or_else(|e| panic!("{channel}: {e}"))
+    }
+
+    pub fn send(&self, channel: &str, args: Value) {
+        self.app.send(channel, args.as_array().unwrap());
+    }
+
+    pub fn asked(&self) -> Vec<String> {
+        self.seen.lock().unwrap().questions.iter().map(|(k, _)| k.clone()).collect()
+    }
+
+    pub fn forget(&self) {
+        let mut seen = self.seen.lock().unwrap();
+        seen.questions.clear();
+        seen.status.clear();
+        seen.output.clear();
+    }
+
+    pub async fn wait<T>(&self, what: &str, mut found: impl FnMut(&Seen) -> Option<T>) -> T {
+        let start = Instant::now();
+        loop {
+            if let Some(value) = found(&self.seen.lock().unwrap()) {
+                return value;
+            }
+            if start.elapsed() > Duration::from_secs(30) {
+                let seen = self.seen.lock().unwrap();
+                let output: Vec<String> = seen.output.values().map(|o| String::from_utf8_lossy(o).into_owned()).collect();
+                panic!("waiting for {what}: status {:?}, questions {:?}, output {output:?}", seen.status, seen.questions);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    pub async fn output(&self, tab: &str, text: &str) {
+        self.wait(text, |s| s.output.get(tab).filter(|o| String::from_utf8_lossy(o).contains(text)).map(|_| ())).await;
+    }
+
+    /// The first status of the tab that ends a connection attempt, or the end of one.
+    pub async fn settled(&self, tab: &str, after: usize) -> (String, String) {
+        self.wait("a status", |s| {
+            s.status
+                .iter()
+                .filter(|(t, ..)| t == tab)
+                .skip(after)
+                .find(|(_, st, _)| st != "connecting")
+                .map(|(_, st, m)| (st.clone(), m.clone()))
+        })
+        .await
+    }
+
+    pub fn statuses(&self, tab: &str) -> usize {
+        self.seen.lock().unwrap().status.iter().filter(|(t, ..)| t == tab).count()
+    }
+
+    pub fn type_line(&self, tab: &str, line: &str) {
+        self.send("session:input", json!([tab, format!("{line}\r")]));
+    }
+
+    /// Saves a server of the test sshd; `more` overrides fields.
+    pub async fn server(&self, sshd: &Sshd, more: Value, secret: Value) -> String {
+        let mut input = json!({ "name": "Invented", "host": "127.0.0.1", "port": sshd.port, "username": sshd.user, "auth": "password" });
+        for (key, value) in more.as_object().unwrap() {
+            input[key] = value.clone();
+        }
+        self.ok("server:save", json!([input, secret])).await.as_str().unwrap().to_string()
+    }
+
+    /// Opens a tab for a saved server and connects it.
+    pub async fn connect(&self, server: &str) -> (String, String, String) {
+        let tab = self.ok("session:open", json!([server])).await["tabId"].as_str().unwrap().to_string();
+        let (status, message) = self.reconnect(&tab).await;
+        (tab, status, message)
+    }
+
+    pub async fn reconnect(&self, tab: &str) -> (String, String) {
+        let before = self.statuses(tab);
+        self.ok("session:connect", json!([tab, 80, 24])).await;
+        self.settled(tab, before).await
+    }
 }
