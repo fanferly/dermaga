@@ -5,7 +5,6 @@
 use crate::ptree::{self, Run};
 use crate::shells::{environment, Shell};
 use crate::Result;
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -19,8 +18,69 @@ pub enum Input {
     Resize(u16, u16),
 }
 
-fn size(cols: u16, rows: u16) -> PtySize {
-    PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
+/* A started shell with its two streams. Dropping `resize` closes the pseudo-terminal. */
+struct Terminal {
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    resize: Box<dyn FnMut(u16, u16) + Send>,
+    /// Waits for the shell to end and says how it did.
+    wait: Box<dyn FnOnce() -> String + Send>,
+    pid: u32,
+}
+
+#[cfg(unix)]
+fn start(shell: &Shell, home: &Path, cols: u16, rows: u16) -> std::result::Result<Terminal, String> {
+    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+    let size = |cols, rows| PtySize { rows, cols, pixel_width: 0, pixel_height: 0 };
+    let say = |e: &dyn std::fmt::Display| e.to_string();
+    let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| say(&e))?;
+    let mut command = CommandBuilder::new(&shell.file);
+    command.args(&shell.args);
+    command.cwd(home);
+    command.env_clear();
+    for (key, value) in environment(std::env::vars_os()) {
+        command.env(key, value);
+    }
+    let mut child = pair.slave.spawn_command(command).map_err(|e| say(&e))?;
+    drop(pair.slave);
+    let reader = pair.master.try_clone_reader().map_err(|e| say(&e))?;
+    let writer = pair.master.take_writer().map_err(|e| say(&e))?;
+    let pid = child.process_id().unwrap_or(0);
+    let master = pair.master;
+    Ok(Terminal {
+        reader,
+        writer,
+        resize: Box::new(move |cols, rows| {
+            let _ = master.resize(size(cols, rows));
+        }),
+        wait: Box::new(move || match child.wait() {
+            Ok(status) => match status.signal() {
+                Some(signal) => format!("Process ended (signal {signal})"),
+                None => format!("Process ended (exit {})", status.exit_code()),
+            },
+            Err(_) => "Process ended (exit unknown)".to_string(),
+        }),
+        pid,
+    })
+}
+
+#[cfg(windows)]
+fn start(shell: &Shell, home: &Path, cols: u16, rows: u16) -> std::result::Result<Terminal, String> {
+    let env = environment(std::env::vars_os());
+    let started = crate::conpty::spawn(&shell.file, &shell.args, home, &env, cols, rows, 0).map_err(|e| e.to_string())?;
+    let crate::conpty::Spawned { input, output, console, process, pid } = started;
+    Ok(Terminal {
+        reader: Box::new(output),
+        writer: Box::new(input),
+        resize: Box::new(move |cols, rows| {
+            let _ = console.resize(cols, rows);
+        }),
+        wait: Box::new(move || match process.wait() {
+            Ok(code) => format!("Process ended (exit {code})"),
+            Err(_) => "Process ended (exit unknown)".to_string(),
+        }),
+        pid,
+    })
 }
 
 pub struct Started {
@@ -105,19 +165,7 @@ pub fn open(
     if !shell.file.is_absolute() {
         return Err(fail(&"not a full path"));
     }
-    let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| fail(&e))?;
-    let mut command = CommandBuilder::new(&shell.file);
-    command.args(&shell.args);
-    command.cwd(home);
-    command.env_clear();
-    for (key, value) in environment(std::env::vars_os()) {
-        command.env(key, value);
-    }
-    let mut child = pair.slave.spawn_command(command).map_err(|e| fail(&e))?;
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().map_err(|e| fail(&e))?;
-    let mut writer = pair.master.take_writer().map_err(|e| fail(&e))?;
-    let pid = child.process_id().unwrap_or(0);
+    let Terminal { mut reader, mut writer, mut resize, wait, pid } = start(shell, home, cols, rows).map_err(|e| fail(&e))?;
     let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let run = Run { pid, started, stamp: ptree::stamp_of(pid) };
 
@@ -144,7 +192,6 @@ pub fn open(
     });
     /* Writing can block while the shell is busy, so it has its own thread. */
     let (exited_tx, mut exited) = tokio::sync::oneshot::channel::<()>();
-    let master = pair.master;
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
         runtime.block_on(async {
@@ -156,9 +203,7 @@ pub fn open(
                                 break;
                             }
                         }
-                        Some(Input::Resize(cols, rows)) => {
-                            let _ = master.resize(size(cols, rows));
-                        }
+                        Some(Input::Resize(cols, rows)) => resize(cols, rows),
                         None => break,
                     },
                     _ = &mut exited => break,
@@ -168,16 +213,10 @@ pub fn open(
         /* ConPTY gives the last output a moment before it is closed. */
         std::thread::sleep(std::time::Duration::from_millis(100));
         drop(writer);
-        drop(master);
+        drop(resize);
     });
     std::thread::spawn(move || {
-        let note = match child.wait() {
-            Ok(status) => match status.signal() {
-                Some(signal) => format!("Process ended (signal {signal})"),
-                None => format!("Process ended (exit {})", status.exit_code()),
-            },
-            Err(_) => "Process ended (exit unknown)".to_string(),
-        };
+        let note = wait();
         let _ = exited_tx.send(());
         ended(note);
     });

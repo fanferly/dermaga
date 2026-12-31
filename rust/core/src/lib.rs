@@ -3,6 +3,7 @@
 //! What the program does without a window, so that it can be tested alone.
 
 pub mod api;
+pub mod conpty;
 pub mod cwd;
 pub mod exchange;
 pub mod files;
