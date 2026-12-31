@@ -181,6 +181,23 @@ impl App {
             "import:dermaga" => self.import_old(),
             "import:apply" => self.import_apply(a(0), a(1), a(2), *a(3) == true),
             "export:connections" => self.export(*a(0) == true, a(1), a(2)),
+            "bookmarks:get" => {
+                let key = self.place_key(a(0))?;
+                Ok(lock(&self.store).places(&key))
+            }
+            "bookmarks:add" => {
+                let folder = text(a(1), 4096)?;
+                let key = self.place_key(a(0))?;
+                if !folder.starts_with('/') {
+                    return Err("Invalid folder".into());
+                }
+                done(lock(&self.store).add_bookmark(&key, folder))
+            }
+            /* Not checked as a folder: one that is kept is only ever taken off the list. */
+            "bookmarks:remove" => {
+                let key = self.place_key(a(0))?;
+                done(lock(&self.store).remove_bookmark(&key, text(a(1), 32_000)?))
+            }
             "clipboard:read" => Ok(self.cfg.host.clipboard_read().into()),
             _ => Err(UNAVAILABLE.into()),
         }

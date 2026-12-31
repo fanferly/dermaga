@@ -78,7 +78,8 @@ pub(super) struct State {
     input: Option<mpsc::UnboundedSender<Input>>,
     flow: Option<Arc<Flow>>,
     pub connection: Option<Arc<Connection>>,
-    pub sftp: Option<crate::sftp::Sftp>,
+    /* Opened on the first listing and kept while the connection lasts. */
+    pub sftp: Option<Arc<tokio::sync::OnceCell<crate::sftp::Sftp>>>,
     task: Option<AbortHandle>,
     typed: Arc<AtomicBool>,
     cwd_reason: Option<&'static str>,

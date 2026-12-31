@@ -5,6 +5,7 @@
 //! so that all of it can be tested without one.
 
 mod library;
+mod panel;
 mod probe;
 mod sessions;
 
@@ -185,6 +186,7 @@ impl App {
     pub async fn invoke(self: &Arc<Self>, channel: String, args: Vec<Value>) -> Result<Value> {
         let a = |i| arg(&args, i);
         match channel.as_str() {
+            "files:list" => self.list_files(a(0), a(1), a(2)).await,
             "session:open" => self.open_tab(a(0)),
             "session:open-local" => self.open_local_tab(a(0)),
             "local:shells" => Ok(self.local_shells()),

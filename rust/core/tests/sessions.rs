@@ -445,3 +445,48 @@ async fn local_terminal_runs_is_busy_and_is_ended() {
     assert_eq!(h.settled(&tab, before).await, ("closed".into(), "Process ended (exit 4)".into()));
     let _ = std::fs::remove_dir_all(data);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn file_panel_lists_and_keeps_bookmarks() {
+    need_sshd!();
+    let sshd = Sshd::start(Options::default());
+    std::fs::create_dir(sshd.home.join("docs")).unwrap();
+    std::fs::write(sshd.home.join("docs/note"), "hello").unwrap();
+    std::os::unix::fs::symlink("docs", sshd.home.join("to-docs")).unwrap();
+    std::os::unix::fs::symlink("nowhere", sshd.home.join("dangling")).unwrap();
+    sshd.own(&sshd.home);
+    let h = harness(&sshd, "p");
+    let home = sshd.home.to_str().unwrap();
+    let id = h.server(&sshd, json!({ "startDir": "~/docs" }), json!({ "password": sshd.password })).await;
+    let (tab, status, _) = h.connect(&id).await;
+    assert_eq!(status, "connected");
+
+    /* Null is the start folder. */
+    let list = h.ok("files:list", json!([tab, null])).await;
+    assert_eq!(list["path"], format!("{home}/docs"));
+    assert_eq!(list["entries"][0]["name"], "note");
+    assert_eq!((list["entries"][0]["type"].as_str(), list["entries"][0]["size"].as_u64()), (Some("file"), Some(5)));
+
+    let list = h.ok("files:list", json!([tab, home, { "links": true }])).await;
+    let entry = |name: &str| list["entries"].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone();
+    assert_eq!((entry("to-docs")["targetDir"].as_bool(), entry("to-docs")["link"].as_str()), (Some(true), Some("docs")));
+    assert_eq!(entry("dangling")["broken"], true);
+    assert_eq!(list["links"], true);
+    assert_eq!(h.call("files:list", json!([tab, "/no/such"])).await.unwrap_err(), "No such file or folder");
+    assert_eq!(h.call("files:list", json!([tab, format!("{home}/docs/note")])).await.unwrap_err(), "Not a folder");
+
+    /* The newest folder first; bookmarks only by full path. */
+    h.ok("bookmarks:add", json!([tab, home])).await;
+    assert_eq!(h.ok("bookmarks:get", json!([tab])).await, json!({ "bookmarks": [home], "recent": [home, format!("{home}/docs")] }));
+    assert_eq!(h.call("bookmarks:add", json!([tab, "docs"])).await.unwrap_err(), "Invalid folder");
+    h.ok("bookmarks:remove", json!([tab, home])).await;
+    assert_eq!(h.ok("bookmarks:get", json!([tab])).await["bookmarks"], json!([]));
+
+    /* A missing start folder gives the home folder. */
+    let other = h.server(&sshd, json!({ "name": "other", "startDir": "/no/such" }), json!({ "password": sshd.password })).await;
+    let (second, _, _) = h.connect(&other).await;
+    assert_eq!(h.ok("files:list", json!([second, null])).await["path"], home);
+
+    h.ok("session:close", json!([second])).await;
+    assert_eq!(h.call("files:list", json!([second, null])).await.unwrap_err(), "This tab is closed");
+}

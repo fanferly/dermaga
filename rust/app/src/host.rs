@@ -3,7 +3,7 @@
 //! What needs the window or the desktop: file dialogs, the clipboard and the start times.
 
 use dermaga_next_core::api::{Dialog, Host};
-use dermaga_next_core::report::now_ms;
+use dermaga_next_core::report::{now_ms, report, Facts};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,6 +18,10 @@ impl Marks {
     /// The first time counts.
     pub fn set(&self, name: &'static str, at: u64) {
         self.0.lock().unwrap().entry(name).or_insert(at);
+    }
+
+    pub fn all(&self) -> BTreeMap<&'static str, u64> {
+        self.0.lock().unwrap().clone()
     }
 }
 
@@ -84,7 +88,19 @@ impl Host for Window {
     }
 
     fn startup_info(&self) -> Value {
-        json!({ "rows": [], "text": "" })
+        let info = self.window.package_info();
+        let exe = std::env::current_exe().unwrap_or_default();
+        let real = |p: PathBuf| p.canonicalize().unwrap_or(p);
+        let report = report(&Facts {
+            app: &info.name,
+            version: &info.version.to_string(),
+            webview: tauri::webview_version().unwrap_or_else(|_| "unknown".into()),
+            marks: &self.marks.all(),
+            exe: &real(exe),
+            temp: &real(std::env::temp_dir()),
+            downloads: self.window.path().download_dir().ok().map(real).as_deref(),
+        });
+        json!({ "rows": report.rows, "text": report.text })
     }
 
     fn usable(&self) {

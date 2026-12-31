@@ -209,26 +209,32 @@ pub fn mib(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_048_576.0)
 }
 
-fn table(title: &str, processes: &[&Process], own: &str) -> (Vec<String>, Memory) {
-    let (first, second) = if cfg!(windows) { ("working set", "private bytes") } else { ("PSS", "private") };
+type Rows = Vec<(String, String)>;
+
+fn row(rows: &mut Rows, label: impl Into<String>, value: impl Into<String>) {
+    rows.push((label.into(), value.into()));
+}
+
+fn table(rows: &mut Rows, title: &str, processes: &[&Process], own: &str) {
+    let columns = if cfg!(windows) { "working set / private bytes" } else { "PSS / private" };
+    let both = |m: Memory| format!("{} / {}", mib(m.set), mib(m.private));
     let mut total = Memory::default();
-    let mut lines = vec![format!("{title} ({first} / {second}):")];
     let mut unreadable = 0;
+    row(rows, title, columns);
     for p in processes {
         match memory(p.pid) {
             Some(m) => {
                 total.set += m.set;
                 total.private += m.private;
-                lines.push(format!("  {}: {} / {}", shown(&p.name, own), mib(m.set), mib(m.private)));
+                row(rows, format!("  {}", shown(&p.name, own)), both(m));
             }
             None => unreadable += 1,
         }
     }
     if unreadable > 0 {
-        lines.push(format!("  not readable: {unreadable} processes"));
+        row(rows, "  not readable", format!("{unreadable} processes"));
     }
-    lines.push(format!("  Total of {} processes: {} / {}", processes.len() - unreadable, mib(total.set), mib(total.private)));
-    (lines, total)
+    row(rows, format!("  Total of {} processes", processes.len() - unreadable), both(total));
 }
 
 pub struct Facts<'a> {
@@ -244,7 +250,7 @@ pub struct Facts<'a> {
 fn runs_from(exe: &Path, temp: &Path, downloads: Option<&Path>) -> &'static str {
     let inside = |dir: &Path| {
         let fold = |p: &Path| if cfg!(windows) { p.to_string_lossy().to_lowercase().into() } else { p.to_path_buf() };
-        fold(exe).starts_with(fold(dir))
+        !dir.as_os_str().is_empty() && fold(exe).starts_with(fold(dir))
     };
     if inside(temp) {
         "a temporary folder"
@@ -255,25 +261,30 @@ fn runs_from(exe: &Path, temp: &Path, downloads: Option<&Path>) -> &'static str 
     }
 }
 
+pub struct Report {
+    pub rows: Vec<(String, String)>,
+    /// The same as text, to be copied.
+    pub text: String,
+}
+
 /// Takes about five seconds, for the idle CPU figure.
-pub fn report(facts: &Facts) -> String {
+pub fn report(facts: &Facts) -> Report {
     let marks = facts.marks;
     let start = marks.get("process").or_else(|| marks.get("main")).copied().unwrap_or(0);
-    let mut lines =
-        vec![format!("{} {} on {}", facts.app, facts.version, System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.into()))];
+    let mut rows = Rows::new();
     if marks.contains_key("process") {
-        lines.push("Process created: 0 ms".into());
+        row(&mut rows, "Process created", "0 ms");
     }
     for (key, label) in STEPS {
         if let Some(at) = marks.get(key) {
-            lines.push(format!("{label}: {} ms", at.saturating_sub(start)));
+            row(&mut rows, label, format!("{} ms", at.saturating_sub(start)));
         }
     }
-    lines.push(format!("Runs from: {}", runs_from(facts.exe, facts.temp, facts.downloads)));
+    row(&mut rows, "Runs from", runs_from(facts.exe, facts.temp, facts.downloads));
     if let Ok(meta) = std::fs::metadata(facts.exe) {
-        lines.push(format!("Executable size: {}", mib(meta.len())));
+        row(&mut rows, "Executable size", mib(meta.len()));
     }
-    lines.push(format!("WebView: {}", facts.webview));
+    row(&mut rows, "WebView", facts.webview.clone());
 
     /* Idle CPU first: reading the memory of every process is work of its own. */
     let me = std::process::id();
@@ -286,28 +297,34 @@ pub fn report(facts: &Facts) -> String {
     let after = used(&pids);
     let spent: u64 = after.iter().filter_map(|(p, t)| before.get(p).map(|b| t.saturating_sub(*b))).sum();
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    lines.push(format!(
-        "CPU while idle (5 s): {:.1}% of one core ({cores} cores)",
-        spent as f64 * 100.0 / began.elapsed().as_millis() as f64
-    ));
+    let share = spent as f64 * 100.0 / began.elapsed().as_millis() as f64;
+    row(&mut rows, "CPU while idle (5 s)", format!("{share:.1}% of one core ({cores} cores)"));
 
     let (system, all) = snapshot();
     if let Some(system) = system {
-        lines.push(format!("RAM of this computer: {} total, {} used", mib(system.total_memory()), mib(system.used_memory())));
+        let ram = format!("{} total, {} used", mib(system.total_memory()), mib(system.used_memory()));
+        row(&mut rows, "RAM of this computer", ram);
     }
     let own = facts.exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    lines.extend(table("Memory of this program and its children", &tree(&all, &[me]), &own).0);
+    table(&mut rows, "Memory of this program and its children", &tree(&all, &[me]), &own);
 
+    let electron = |p: &&Process| p.name.eq_ignore_ascii_case("Dermaga.exe");
     let other: Vec<u32> = all
         .iter()
-        .filter(|p| p.name.eq_ignore_ascii_case("Dermaga.exe"))
-        .filter(|p| !p.parent.and_then(|id| all.iter().find(|q| q.pid == id)).is_some_and(|q| q.name.eq_ignore_ascii_case("Dermaga.exe")))
+        .filter(electron)
+        .filter(|p| !p.parent.and_then(|id| all.iter().find(|q| q.pid == id)).as_ref().is_some_and(electron))
         .map(|p| p.pid)
         .collect();
     if !other.is_empty() {
-        lines.extend(table("Memory of the running Dermaga.exe and its children", &tree(&all, &other), &own).0);
+        table(&mut rows, "Memory of the running Dermaga.exe and its children", &tree(&all, &other), &own);
     }
-    lines.join("\n")
+
+    let system = System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.into());
+    let text = std::iter::once(format!("{} {} on {system}", facts.app, facts.version))
+        .chain(rows.iter().map(|(label, value)| format!("{label}: {value}")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Report { rows, text }
 }
 
 #[cfg(test)]
@@ -331,7 +348,7 @@ mod tests {
     fn report_has_no_paths() {
         let marks = BTreeMap::from([("process", 1000), ("main", 1010), ("usable", 1200)]);
         let exe = std::env::current_exe().unwrap();
-        let text = report(&Facts {
+        let Report { rows, text } = report(&Facts {
             app: "Test",
             version: "0",
             webview: "none".into(),
@@ -343,6 +360,7 @@ mod tests {
         assert!(text.contains("Usable: 200 ms"), "{text}");
         assert!(text.contains("Total of"), "{text}");
         assert!(!text.contains(exe.parent().unwrap().to_str().unwrap()));
+        assert_eq!(rows[0], ("Process created".into(), "0 ms".into()));
         assert!(memory(std::process::id()).unwrap().set > 0);
     }
 }

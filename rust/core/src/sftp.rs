@@ -85,6 +85,11 @@ impl Sftp {
             .map_err(|_| "The server did not answer the file transfer request".to_string())?
     }
 
+    /// Whether the channel still answers.
+    pub async fn alive(&self) -> bool {
+        self.raw.realpath(".").await.is_ok()
+    }
+
     async fn real_path(&self, path: &str) -> Result<String> {
         let name = self.raw.realpath(path).await.map_err(explain)?;
         let first = name.files.first().ok_or("The server did not say where the folder is")?;
