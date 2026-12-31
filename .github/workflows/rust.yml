@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y openssh-server libwebkit2gtk-4.1-dev librsvg2-dev build-essential \
-            webkit2gtk-driver xvfb xauth xdotool libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+            webkit2gtk-driver xvfb xauth gnome-keyring dbus libgtk-3-0t64 libnss3 libasound2t64 libgbm1
 
       - name: Rust
         run: |
@@ -42,6 +42,13 @@ jobs:
           node node_modules/electron/install.js
           npm ci --prefix rust
 
+      # The page has every function of preload.js, and the fixtures match the JavaScript modules.
+      - name: Bridge and fixtures
+        working-directory: rust
+        run: |
+          node --test scripts/bridge.test.js
+          node scripts/parity.js --check
+
       - name: Format and lints
         working-directory: rust
         run: |
@@ -54,29 +61,25 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
           REQUIRE_SSHD: '1'
+          REQUIRE_NODE: '1'
         run: cargo test --locked -- --nocapture
 
       - name: Build
         working-directory: rust
-        run: |
-          npx tauri build --bundles deb -- --locked
-          cargo build --locked --release -p dermaga-next-core --example bench
+        run: npx tauri build --bundles deb -- --locked
 
       - name: Drive the built app
         working-directory: rust
         run: |
           cargo install tauri-driver --version '^2' --locked
           sudo env "PATH=$PATH" "TAURI_DRIVER=$HOME/.cargo/bin/tauri-driver" HOME=/root \
-            xvfb-run -a -s "-screen 0 1280x800x24" node scripts/drive-linux.js target/release/dermaga-next "$RUNNER_TEMP/shots"
-
-      - name: Transfer speed against the Electron core
-        working-directory: rust
-        run: sudo env "PATH=$PATH" HOME=/root node scripts/bench-transfer.js target/release/examples/bench ../node_modules/electron/dist/electron
+            dbus-run-session -- sh scripts/with-keyring.sh \
+            xvfb-run -a -s "-screen 0 1280x800x24" node scripts/drive.js target/release/dermaga-next "$RUNNER_TEMP/shots"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: prototype-linux
+          name: dermaga-next-linux
           path: |
             ${{ runner.temp }}/shots/
             rust/target/release/bundle/deb/*.deb
@@ -112,49 +115,28 @@ jobs:
 
       - name: Lints
         working-directory: rust
-        run: cargo clippy --locked --all-targets
+        run: cargo clippy --locked --all-targets -- -D warnings
 
-      - name: Secrets written by Electron, for the test
+      - name: A data folder written by Electron, for the import test
         working-directory: rust
         run: |
-          $env:PROTO_SAFE_DIR = "$env:RUNNER_TEMP\safe-profile"
-          $p = Start-Process ..\node_modules\electron\dist\electron.exe -ArgumentList 'scripts/make-secret.js', "`"$env:PROTO_SAFE_DIR`"" -PassThru -Wait -NoNewWindow
+          $dir = "$env:RUNNER_TEMP\old-profile"
+          $p = Start-Process ..\node_modules\electron\dist\electron.exe -ArgumentList 'scripts/make-old-profile.js', "`"$dir`"" -PassThru -Wait -NoNewWindow
           if ($p.ExitCode -ne 0) { throw "Electron exit code $($p.ExitCode)" }
-          "PROTO_SAFE_DIR=$env:PROTO_SAFE_DIR" >> $env:GITHUB_ENV
+          "DERMAGA_OLD_DIR=$dir" >> $env:GITHUB_ENV
 
       - name: Tests
         working-directory: rust
-        run: cargo test --locked -- --nocapture
+        env:
+          REQUIRE_NODE: '1'
+        run: |
+          node --test scripts/bridge.test.js
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --locked -- --nocapture
 
       - name: Build
         working-directory: rust
         run: npx tauri build --bundles nsis -- --locked
-
-      # The official 0.6.0; if it cannot be had, the same version built from this tree.
-      - name: Dermaga 0.6.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $dir = "$env:RUNNER_TEMP\dermaga-060"
-          New-Item -ItemType Directory -Force "$dir\download" | Out-Null
-          gh release download dermaga-v0.6.0 --repo fanferly/lumiera-releases --dir "$dir\download" `
-            --pattern 'Dermaga-0.6.0-win-x64.zip' --pattern 'SHA256SUMS.txt'
-          if ($LASTEXITCODE -eq 0) {
-            $zip = "$dir\download\Dermaga-0.6.0-win-x64.zip"
-            $want = ((Get-Content "$dir\download\SHA256SUMS.txt" | Where-Object { $_ -match 'Dermaga-0\.6\.0-win-x64\.zip$' }) -split '\s+')[0]
-            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $want.ToUpper()) { throw 'Checksum of the release does not match' }
-            Expand-Archive $zip -DestinationPath "$dir\app"
-            Write-Host 'Comparing with the official release 0.6.0.'
-            $exe = "$dir\app\Dermaga.exe"
-          } else {
-            Write-Host '::warning::The release could not be downloaded; comparing with 0.6.0 built from this tree.'
-            npm run dist
-            if ($LASTEXITCODE) { exit 1 }
-            $exe = "$PWD\dist\win-unpacked\Dermaga.exe"
-          }
-          if (-not (Test-Path $exe)) { throw "No Dermaga.exe at $exe" }
-          "DERMAGA_EXE=$exe" >> $env:GITHUB_ENV
-          $global:LASTEXITCODE = 0
 
       # Steps run elevated here, and WebView2 then takes the debugging port only from a policy of
       # this machine, not from the environment. It exists on this throwaway machine only.
@@ -164,20 +146,20 @@ jobs:
           New-Item -Path $key -Force | Out-Null
           New-ItemProperty -Path $key -Name 'dermaga-next.exe' -Value '--remote-debugging-port=9402' -PropertyType String -Force | Out-Null
 
-      - name: Smoke test and both reports
+      # Imports a folder that Electron writes here, with its password, and connects without
+      # typing it. The start times of the first and the second start are printed.
+      - name: Drive the built app
         working-directory: rust
-        run: node scripts/smoke-windows.js target\release\dermaga-next.exe $env:DERMAGA_EXE "$env:RUNNER_TEMP\shots"
+        run: node scripts/drive.js target\release\dermaga-next.exe "$env:RUNNER_TEMP\shots"
 
       - name: Sizes
         working-directory: rust
         run: |
           Get-Item target\release\dermaga-next.exe, target\release\bundle\nsis\*.exe | ForEach-Object { '{0}: {1:N1} MB' -f $_.Name, ($_.Length / 1MB) }
-          $size = (Get-ChildItem (Split-Path $env:DERMAGA_EXE) -Recurse -File | Measure-Object Length -Sum).Sum
-          'Dermaga 0.6.0 unpacked folder: {0:N1} MB' -f ($size / 1MB)
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: prototype-windows
+          name: dermaga-next-windows
           if-no-files-found: error
           path: |
             rust/target/release/dermaga-next.exe
@@ -186,5 +168,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: prototype-windows-screenshots
+          name: dermaga-next-windows-screenshots
           path: ${{ runner.temp }}/shots/
