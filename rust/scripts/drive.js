@@ -75,7 +75,9 @@ async function startWindows(application) {
     await sleep(2000);
     assert.deepStrictEqual(errors, [], 'errors in the page');
   };
-  return { run, until, type, drag, screenshot: (file) => page.screenshot({ path: file }), stop };
+  /* The page gets a new size, as when the window is resized. */
+  const resize = (width, height) => page.setViewportSize({ width, height });
+  return { run, until, type, drag, resize, screenshot: (file) => page.screenshot({ path: file }), stop };
 }
 
 /* Every file below a folder with what is in it. */
@@ -185,6 +187,120 @@ function page(w) {
     await w.until(`${ROWS}.includes(${q(answer)})`, `${answer} in the terminal`);
   };
   return { present, click, fill, dialog, closed, primary, button, hasRow, mouse, centre, saved, terminal };
+}
+
+/* Screen and scrollback of the focused terminal, one string for each row. */
+const BUFFER = `const b = Tabs.current().term.buffer.active;
+  return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true).trimEnd());`;
+const SIZE = 'const t = Tabs.current().term; return { cols: t.cols, rows: t.rows };';
+
+/* What to type into each shell: 200 numbered lines, five more, and the size the shell sees. */
+const SHELLS = {
+  powershell: {
+    numbered: '1..200 | ForEach-Object { "line-$_" }',
+    after: (tag) => `1..5 | ForEach-Object { "${tag}-$_ the quick brown fox" }`,
+    size: '"size=$([Console]::WindowWidth)x$([Console]::WindowHeight)"',
+  },
+  cmd: {
+    numbered: 'for /L %i in (1,1,200) do @echo line-%i',
+    after: (tag) => `for /L %i in (1,1,5) do @echo ${tag}-%i the quick brown fox`,
+    size: 'mode con',
+  },
+  login: {
+    numbered: 'for i in $(seq 1 200); do echo line-$i; done',
+    after: (tag) => `for i in 1 2 3 4 5; do echo ${tag}-$i the quick brown fox; done`,
+    size: 'set -- $(stty size); echo size=$2x$1',
+  },
+};
+
+/*
+ * A terminal of this computer is made smaller and larger again, by the window and by the bar of
+ * a split. What is printed afterwards has to stand on its own rows, with nothing of the old
+ * lines left after it, and the shell has to know the size the terminal has.
+ */
+async function resizing(w, p, shellId) {
+  const shell = SHELLS[shellId];
+  const open = async (beside) => {
+    const before = await w.run("return document.querySelectorAll('.tab').length;");
+    await w.run('Tabs.openLocal(arguments[0], arguments[1]);', shellId, beside);
+    await w.until(`return document.querySelectorAll('.tab').length === ${before + 1}`, `a ${shellId} tab`);
+  };
+  const enter = async (command) => {
+    await w.until(`const rows = (() => { ${BUFFER} })().filter(Boolean); return /[$#>]$/.test(rows.at(-1) || '')`, 'a prompt');
+    await w.run('Tabs.current().term.focus();');
+    await w.type(`${command}\n`);
+  };
+  const shows = (test, what) => w.until(`return (() => { ${BUFFER} })().some((l) => ${test})`, what);
+  const printed = async (tag) => {
+    await enter(shell.after(tag));
+    await shows(`l === '${tag}-5 the quick brown fox'`, `the text "${tag}"`);
+    await sleep(1500);
+    const rows = await w.run(BUFFER);
+    const at = rows.indexOf(`${tag}-1 the quick brown fox`);
+    const say = `after ${tag}:\n${rows.slice(-40).join('\n')}`;
+    assert.deepStrictEqual(rows.slice(at, at + 5), [1, 2, 3, 4, 5].map((i) => `${tag}-${i} the quick brown fox`), say);
+    const rest = rows.slice(at + 5).filter(Boolean);
+    assert(rest.length === 1 && /[$#>]$/.test(rest[0]), `something is left after the new text, ${say}`);
+    assert.deepStrictEqual(rows.filter((l) => /^line-\d+$/.test(l)), Array.from({ length: 200 }, (_, i) => `line-${i + 1}`), `the numbered lines, ${say}`);
+  };
+  const sizeAgrees = async () => {
+    const { cols, rows } = await w.run(SIZE);
+    await enter(shell.size);
+    if (shellId === 'cmd') {
+      await shows(`/Columns:\\s+${cols}$/.test(l)`, `${cols} columns in mode con`);
+    } else await shows(`l === 'size=${cols}x${rows}'`, `the shell sees ${cols}x${rows}`);
+  };
+
+  await open(false);
+  const told = await w.run('return Tabs.current().term.options.windowsPty || null;');
+  if (process.platform === 'win32') assert(told?.backend === 'conpty' && told.buildNumber > 17000, `windowsPty: ${JSON.stringify(told)}`);
+  else assert(!told?.backend);
+  await enter(shell.numbered);
+  await shows("l === 'line-200'", '200 lines');
+
+  /* The window: fewer rows and columns, then back. */
+  const window_ = await w.run('return { width: window.innerWidth, height: window.innerHeight };');
+  const full = await w.run(SIZE);
+  await w.resize(900, 600);
+  await w.until(`const t = Tabs.current().term; return t.cols < ${full.cols} && t.rows < ${full.rows}`, 'a smaller terminal');
+  await sleep(1500);
+  await w.resize(window_.width, window_.height);
+  await w.until(`const t = Tabs.current().term; return t.cols === ${full.cols} && t.rows === ${full.rows}`, 'the earlier size');
+  await sleep(1500);
+  await printed('window');
+  await shot(w, `17-resized-${shellId}`);
+  await sizeAgrees();
+
+  /* The bar of a split: the same terminal narrower, then wider again. */
+  await open(true);
+  await w.until("return document.querySelectorAll('.term-pane.shown').length === 2", 'two panes');
+  await w.run("Tabs.activate(Tabs.split().ids[0]);");
+  await sleep(1500);
+  const half = await w.run(SIZE);
+  const bar = async (by) => {
+    const from = await w.run("const b = document.querySelector('#split-bar').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };");
+    await w.drag(from, { x: from.x + by, y: from.y });
+    await sleep(1500);
+  };
+  await bar(-150);
+  await w.until(`return Tabs.current().term.cols < ${half.cols}`, 'a narrower pane');
+  await bar(150);
+  await w.until(`return Tabs.current().term.cols > ${half.cols - 3}`, 'a wider pane');
+  await printed('split');
+  await shot(w, `18-split-moved-${shellId}`);
+  await sizeAgrees();
+}
+
+/* A running program or a connection is asked about, by the program itself. */
+async function closeTabs(w, p) {
+  for (;;) {
+    const left = await w.run("return document.querySelectorAll('.tab').length;");
+    if (!left) return;
+    await p.click('.tab button[aria-label="Close tab"]');
+    await sleep(500);
+    if (await w.run("return !!document.querySelector('dialog[open]')")) await p.button('dialog[open] button', 'Close tab');
+    await w.until(`return document.querySelectorAll('.tab').length < ${left}`, 'the tab closes');
+  }
 }
 
 async function main() {
@@ -322,12 +438,7 @@ async function main() {
     await p.closed();
 
     /* Tabs are closed first: quitting with a connected one asks a question of the system. */
-    for (let left = 3; left > 0; left--) {
-      await p.click('.tab button[aria-label="Close tab"]');
-      await sleep(500);
-      if (await w.run("return !!document.querySelector('dialog[open]')")) await p.button('dialog[open] button', 'Close tab');
-      await w.until(`return document.querySelectorAll('.tab').length < ${left}`, 'the tab closes');
-    }
+    await closeTabs(w, p);
     await w.stop();
 
     /* Everything is still there, and the saved password still works. */
@@ -350,10 +461,10 @@ async function main() {
     fs.writeFileSync(path.join(out, 'start-second.txt'), second.text);
     console.log(second.text);
     for (const text of [first.text, second.text]) assert(!text.includes(sshd.user) && !text.includes('127.0.0.1'), 'the report names something');
-    if (env.keyring) {
-      await p.click('.tab button[aria-label="Close tab"]');
-      await sleep(500);
-      if (await w.run("return !!document.querySelector('dialog[open]')")) await p.button('dialog[open] button', 'Close tab');
+    await closeTabs(w, p);
+    for (const shellId of windows ? ['powershell', 'cmd'] : ['login']) {
+      await resizing(w, p, shellId);
+      await closeTabs(w, p);
     }
     await w.stop();
     w = null;

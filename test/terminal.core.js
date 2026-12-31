@@ -7,6 +7,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const { execFileSync } = require('child_process');
 const { findShells, cleanEnv, shellEnv, quoteCd, wslPath, familyOf } = require('../src/core/shells');
 const { LocalSession, parseOscCwd } = require('../src/core/localshell');
@@ -355,4 +356,16 @@ test('local terminal: short helpers of a starting shell are not a running progra
   assert.strictEqual(await busy(lists([{ pid: 7 }], [{ pid: 8 }])), false);
   assert.strictEqual(await busy(lists([{ pid: 7 }], [{ pid: 7 }, { pid: 8 }])), true);
   assert.strictEqual(await busy(lists([{ pid: 7 }]), 'win32'), true);
+});
+
+test('xterm is told about ConPTY for a local terminal on Windows only', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'tabs.js'), 'utf8');
+  const { ptyOptions } = vm.runInNewContext(`${source}; Tabs`, { Intl });
+  const shell = { id: 'cmd', kind: 'cmd' };
+  const told = (info, sh) => ptyOptions(info, sh).windowsPty && { ...ptyOptions(info, sh).windowsPty };
+  assert.deepStrictEqual(told({ platform: 'win32', windowsBuild: 19045 }, shell), { backend: 'conpty', buildNumber: 19045 });
+  assert.deepStrictEqual(told({ platform: 'win32' }, shell), { backend: 'conpty', buildNumber: 21376 });
+  assert.strictEqual(told({ platform: 'win32', windowsBuild: 26100 }, null), undefined, 'a server tab');
+  assert.strictEqual(told({ platform: 'linux' }, shell), undefined);
+  assert.match(source, /\.\.\.ptyOptions\(App\.info, shell\),/);
 });

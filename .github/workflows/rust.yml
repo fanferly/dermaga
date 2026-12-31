@@ -42,13 +42,6 @@ jobs:
           node node_modules/electron/install.js
           npm ci --prefix rust
 
-      # The page has every function of preload.js, and the fixtures match the JavaScript modules.
-      - name: Bridge and fixtures
-        working-directory: rust
-        run: |
-          node --test scripts/bridge.test.js
-          node scripts/parity.js --check
-
       - name: Format and lints
         working-directory: rust
         run: |
@@ -62,7 +55,11 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
           REQUIRE_SSHD: '1'
           REQUIRE_NODE: '1'
-        run: cargo test --locked -- --nocapture
+        # First: the page has every function of preload.js, and the fixtures match the JavaScript.
+        run: |
+          node --test scripts/bridge.test.js
+          node scripts/parity.js --check
+          cargo test --locked -- --nocapture
 
       - name: Build
         working-directory: rust

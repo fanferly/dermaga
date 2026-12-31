@@ -50,11 +50,12 @@ async function start(application, env = process.env, port = 4444) {
       { type: 'pointerUp', button: 0 },
     ] }],
   });
+  const resize = (width, height) => call('POST', `${at}/window/rect`, { width, height });
   const screenshot = async (file) => require('fs').writeFileSync(file, Buffer.from(await call('GET', `${at}/screenshot`), 'base64'));
   const stop = async () => {
     try { await call('DELETE', at); } finally { driver.kill(); }
   };
-  return { run, until, type, drag, screenshot, stop };
+  return { run, until, type, drag, resize, screenshot, stop };
 }
 
 /* Text of the terminal that is on screen. */

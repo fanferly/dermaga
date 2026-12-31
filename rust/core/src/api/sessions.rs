@@ -478,6 +478,10 @@ impl App {
         };
         {
             let mut state = lock(&tab.state);
+            /* The window may have changed size while the shell was starting. */
+            if (state.cols, state.rows) != (cols, rows) {
+                let _ = input.send(Input::Resize(state.cols, state.rows));
+            }
             state.input = Some(input);
             state.runs.push(run);
             state.folder = Some(folder);

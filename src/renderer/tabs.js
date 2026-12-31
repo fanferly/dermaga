@@ -17,6 +17,17 @@ const Tabs = (() => {
     brightBlack: '#6b7280', brightRed: '#ff7a9a', brightGreen: '#85e8a9', brightYellow: '#ffdd8a', brightBlue: '#88b8ff', brightMagenta: '#dcb0ff', brightCyan: '#74d4f4', brightWhite: '#ffffff',
   };
 
+  /*
+   * A terminal of this computer on Windows speaks through ConPTY, which keeps what has
+   * scrolled away. Told so, xterm adds empty rows when the window grows instead of pulling
+   * lines back, so that both mean the same row by a position. A server is not told this.
+   * Without a build number from the program, its ConPTY is its own and new.
+   */
+  const NEW_CONPTY = 21376;
+  const ptyOptions = (info, shell) => (shell && info.platform === 'win32'
+    ? { windowsPty: { backend: 'conpty', buildNumber: info.windowsBuild || NEW_CONPTY } }
+    : {});
+
   const current = () => tabs.get(active) || null;
   const graphemes = (text) => Array.from(new Intl.Segmenter().segment(text), (g) => g.segment);
   const letters = (text) => graphemes(text).filter((g) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(g));
@@ -95,6 +106,7 @@ const Tabs = (() => {
       theme: THEME,
       /* Find marks its matches with decorations, which xterm still calls a proposed API. */
       allowProposedApi: true,
+      ...ptyOptions(App.info, shell),
       /* Links sent by the server are never opened. */
       linkHandler: { activate: () => {} },
     });
@@ -813,7 +825,7 @@ const Tabs = (() => {
     showPanes();
   }
 
-  return { open, openLocal, renderRail, render: renderTabs, init, shift, move, placeFind, splitMenu, focusOther, closeSplit,
+  return { ptyOptions, open, openLocal, renderRail, render: renderTabs, init, shift, move, placeFind, splitMenu, focusOther, closeSplit,
     split: () => split && { ids: [...split.ids] },
     /* A split of a server tab and a local one keeps one arrangement of panels, so that moving between them resizes nothing. */
     mixedSplit: () => !!split && split.ids.some((id) => !tabs.get(id)?.shell),

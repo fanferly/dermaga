@@ -98,6 +98,11 @@ pub struct App {
     moves: Mutex<Vec<(String, Undo)>>,
 }
 
+/// The build of Windows, whose ConPTY the local terminals use. Nothing elsewhere.
+fn windows_build() -> Option<u32> {
+    cfg!(windows).then(sysinfo::System::kernel_version).and_then(|v| v.ok()).and_then(|v| v.parse().ok())
+}
+
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -232,6 +237,7 @@ impl App {
             "version": self.cfg.version,
             "wsl": false,
             "platform": if cfg!(windows) { "win32" } else { "linux" },
+            "windowsBuild": windows_build(),
             "settings": store.settings(),
             "notices": *lock(&self.notices),
             "missing": MISSING,
