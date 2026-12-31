@@ -2,13 +2,11 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 //! What the program does without a window, so that it can be tested alone.
 
+pub mod files;
 pub mod flow;
-pub mod knownhosts;
-pub mod local;
-pub mod report;
-pub mod sftp;
-pub mod ssh;
-pub mod transfer;
-pub mod validate;
+pub mod hostkeys;
+pub mod js;
+pub mod secrets;
+pub mod store;
 
 pub type Result<T> = std::result::Result<T, String>;
