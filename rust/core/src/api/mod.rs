@@ -238,6 +238,8 @@ impl App {
             "wsl": false,
             "platform": if cfg!(windows) { "win32" } else { "linux" },
             "windowsBuild": windows_build(),
+            /* Local terminals use the pseudo console of Windows itself, not one shipped along. */
+            "conpty": if cfg!(windows) { "system" } else { "" },
             "settings": store.settings(),
             "notices": *lock(&self.notices),
             "missing": MISSING,

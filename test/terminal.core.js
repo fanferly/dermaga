@@ -369,3 +369,33 @@ test('xterm is told about ConPTY for a local terminal on Windows only', () => {
   assert.strictEqual(told({ platform: 'linux' }, shell), undefined);
   assert.match(source, /\.\.\.ptyOptions\(App\.info, shell\),/);
 });
+
+test('a repaint of the Windows console writes over no line', async () => {
+  /* The xterm the program ships; it wants the two names of a page and no more here. */
+  global.self ??= global;
+  global.window ??= global;
+  const { Terminal } = require('@xterm/xterm');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'tabs.js'), 'utf8');
+  const { writeAligned } = vm.runInNewContext(`${source}; Tabs`, { Intl, TextDecoder });
+  const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `line-${from + i}`);
+  /* What the console sends after a new size: from its own top row, the whole screen. */
+  const paint = (rows) => Buffer.from(`\x1b[?25l\x1b[H${rows.join('\x1b[K\r\n')}\x1b[K\x1b[?25h`);
+  const after = async (chunks) => {
+    const term = new Terminal({ cols: 20, rows: 6, scrollback: 100, windowsPty: { backend: 'conpty', buildNumber: 26100 } });
+    await new Promise((r) => term.write(numbers(1, 30).join('\r\n'), r));
+    for (const chunk of chunks) writeAligned(term, new Uint8Array(chunk));
+    await new Promise((r) => term.write('', r));
+    const b = term.buffer.active;
+    return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true));
+  };
+  /* xterm's top is line-25. The console's may be above it, or below. */
+  assert.deepStrictEqual(await after([paint(numbers(23, 28))]), numbers(1, 28));
+  assert.deepStrictEqual(await after([paint([...numbers(27, 30), '', ''])]), [...numbers(1, 30), '', '']);
+  /* Other output in the same piece goes first, and so does a second paint. */
+  const both = Buffer.concat([Buffer.from('\r\nline-31'), paint(numbers(24, 29)), paint(numbers(22, 27))]);
+  assert.deepStrictEqual(await after([both]), numbers(1, 27));
+  /* Rows that are nowhere yet: the top stays. */
+  assert.deepStrictEqual(await after([paint(['other', 'text'])]), [...numbers(1, 24), 'other', 'text', ...numbers(27, 30)]);
+  assert.match(source, /if \(tab\.repaintUntil > Date\.now\(\)\) writeAligned\(tab\.term, bytes, done\);/);
+  assert.match(source, /shell && App\.info\.conpty === 'system'/);
+});

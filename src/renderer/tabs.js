@@ -28,6 +28,71 @@ const Tabs = (() => {
     ? { windowsPty: { backend: 'conpty', buildNumber: info.windowsBuild || NEW_CONPTY } }
     : {});
 
+  /*
+   * The ConPTY of Windows itself paints its whole screen again after a new size, from the row
+   * it holds at the top. xterm wraps some rows differently (spaces painted to the end of a row,
+   * a row exactly as wide as the window), so its own top can be some rows away, and the paint
+   * would then write over lines that are nowhere else. So xterm's top is moved to the row the
+   * paint begins with, just before the paint is written. There is no public way to move it:
+   * xterm's own buffer is used, and its version is pinned.
+   */
+  const REPAINT = /\x1b\[\?25l(?:\x1b\[8;\d+;\d+t)?\x1b\[H/g;
+  /* How long after a new size a paint of the whole screen is taken to be its answer. */
+  const REPAINT_WITHIN = 2000;
+  const paintedRows = (text) => text.replace(REPAINT, '').split('\r\n')
+    .map((row) => row.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').trimEnd());
+
+  function alignTop(term, painted) {
+    if (term.buffer.active.type !== 'normal') return;
+    const core = term._core;
+    const b = core._bufferService.buffer;
+    /* How many painted lines, and how many of them with text, are found from this row on. */
+    const found = (at) => {
+      let row = at;
+      let n = 0;
+      let words = 0;
+      for (; n < painted.length && row < b.lines.length; n++) {
+        let line = b.lines.get(row++).translateToString(false);
+        while (row < b.lines.length && b.lines.get(row).isWrapped) line += b.lines.get(row++).translateToString(false);
+        if (line.trimEnd() !== painted[n]) break;
+        if (painted[n]) words++;
+      }
+      return { at, n, words };
+    };
+    const better = (a, c) => a.words > 0 && (a.words > c.words || (a.words === c.words && a.n > c.n));
+    /* The nearest row wins among equal ones. */
+    let best = found(b.ybase);
+    for (let away = 1; away <= 6 * term.rows; away++) {
+      for (const at of [b.ybase - away, b.ybase + away]) {
+        if (at < 0 || at >= b.lines.length) continue;
+        const here = found(at);
+        if (better(here, best)) best = here;
+      }
+    }
+    if (!best.words || best.at === b.ybase) return;
+    const cursor = b.ybase + b.y;
+    while (b.lines.length < best.at + term.rows) b.lines.push(b.getBlankLine(core._inputHandler._curAttrData));
+    while (b.lines.length > best.at + term.rows) b.lines.pop();
+    b.ybase = best.at;
+    b.ydisp = best.at;
+    b.y = Math.max(0, Math.min(term.rows - 1, cursor - best.at));
+  }
+
+  /* term.write for a terminal behind that ConPTY, shortly after a new size. */
+  function writeAligned(term, bytes, done) {
+    /* One character for one byte, so that a place in the text is the same place in the bytes. */
+    const flat = new TextDecoder('latin1').decode(bytes);
+    const starts = Array.from(flat.matchAll(REPAINT), (m) => m.index);
+    let from = 0;
+    for (const [i, start] of starts.entries()) {
+      if (start > from) term.write(bytes.subarray(from, start));
+      const painted = paintedRows(new TextDecoder().decode(bytes.subarray(start, starts[i + 1])));
+      term.write('', () => alignTop(term, painted));
+      from = start;
+    }
+    term.write(bytes.subarray(from), done);
+  }
+
   const current = () => tabs.get(active) || null;
   const graphemes = (text) => Array.from(new Intl.Segmenter().segment(text), (g) => g.segment);
   const letters = (text) => graphemes(text).filter((g) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(g));
@@ -137,7 +202,10 @@ const Tabs = (() => {
     term.onBell(() => notice(tab, 'bell'));
     search.onDidChangeResults((result) => { if (tabId === active) showCount(result); });
     term.onBinary((d) => api.inputBinary(tabId, d));
-    const sendSize = throttled(RESIZE_EVERY, () => api.resize(tabId, term.cols, term.rows));
+    const sendSize = throttled(RESIZE_EVERY, () => {
+      if (shell && App.info.conpty === 'system') tab.repaintUntil = Date.now() + REPAINT_WITHIN;
+      api.resize(tabId, term.cols, term.rows);
+    });
     term.onResize(sendSize);
     new ResizeObserver(() => refit(tab)).observe(host);
     host.addEventListener('mouseup', (e) => {
@@ -674,7 +742,9 @@ const Tabs = (() => {
     const tab = tabs.get(id);
     if (!tab) return;
     notice(tab, 'output');
-    tab.term.write(bytes, () => api.ack(id, bytes.length));
+    const done = () => api.ack(id, bytes.length);
+    if (tab.repaintUntil > Date.now()) writeAligned(tab.term, bytes, done);
+    else tab.term.write(bytes, done);
   }
 
   function doReconnect(id) {
@@ -825,7 +895,7 @@ const Tabs = (() => {
     showPanes();
   }
 
-  return { ptyOptions, open, openLocal, renderRail, render: renderTabs, init, shift, move, placeFind, splitMenu, focusOther, closeSplit,
+  return { ptyOptions, writeAligned, open, openLocal, renderRail, render: renderTabs, init, shift, move, placeFind, splitMenu, focusOther, closeSplit,
     split: () => split && { ids: [...split.ids] },
     /* A split of a server tab and a local one keeps one arrangement of panels, so that moving between them resizes nothing. */
     mixedSplit: () => !!split && split.ids.some((id) => !tabs.get(id)?.shell),
