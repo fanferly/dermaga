@@ -47,8 +47,22 @@ fn main() {
                 }
             };
             let console = started.console;
-            let enter = |line: &str| {
+            let text = |from: usize| {
+                let events = events.lock().unwrap();
+                let bytes: Vec<u8> = events.0[from..]
+                    .iter()
+                    .filter_map(|e| e["o"].as_str())
+                    .flat_map(|o| base64::engine::general_purpose::STANDARD.decode(o).unwrap())
+                    .collect();
+                String::from_utf8_lossy(&bytes).into_owned()
+            };
+            let enter = |line: &str, needle: &str| {
+                let from = events.lock().unwrap().0.len();
                 input.lock().unwrap().write_all(format!("{line}\r").as_bytes()).unwrap();
+                let began = Instant::now();
+                while !text(from).contains(needle) && began.elapsed() < Duration::from_secs(60) {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 settle(2000);
             };
             let note = |v: Value| events.lock().unwrap().0.push(v);
@@ -86,22 +100,22 @@ fn main() {
             };
             let size = if cmd { "mode con" } else { "\"size=$([Console]::WindowWidth)x$([Console]::WindowHeight)\"" };
             settle(3000);
-            enter(if cmd { "for /L %i in (1,1,200) do @echo line-%i" } else { "1..200 | ForEach-Object { \"line-$_\" }" });
+            enter(if cmd { "for /L %i in (1,1,200) do @echo line-%i" } else { "1..200 | ForEach-Object { \"line-$_\" }" }, "line-200");
             resize(48, 24);
             resize(84, 37);
             note(json!({ "m": "window" }));
-            enter(&after("window"));
-            enter(size);
+            enter(&after("window"), "window-5 the");
+            enter(size, if cmd { "CON" } else { "size=" });
             resize(40, 36);
             drag(&[38, 36, 34, 32, 30, 28, 26, 24, 22, 21], 36);
             drag(&[23, 25, 27, 29, 31, 33, 35, 37, 39, 40], 36);
             note(json!({ "m": "split" }));
-            enter(&after("split"));
-            enter(size);
+            enter(&after("split"), "split-5 the");
+            enter(size, if cmd { "CON" } else { "size=" });
             let all = Value::from(events.lock().unwrap().0.clone());
             let mode = if lag { "lag" } else { "sync" };
             std::fs::write(out.join(format!("{}-{flags}-{mode}.json", shell.id)), all.to_string()).unwrap();
-            enter("exit");
+            enter("exit", "exit");
             let code = started.process.wait().unwrap();
             drop(console);
             reader.join().unwrap();
