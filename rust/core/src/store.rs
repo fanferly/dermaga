@@ -568,10 +568,6 @@ impl Store {
         self.write_settings()
     }
 
-    pub(crate) fn settings_mut(&mut self) -> &mut Object {
-        &mut self.settings
-    }
-
     pub(crate) fn folder(&self, id: &str) -> Option<&Object> {
         self.find("folders", id)
     }

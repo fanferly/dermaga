@@ -272,7 +272,7 @@ pub fn parse_mtputty(source: &str, putty: &HashMap<String, Value>) -> Imported {
 }
 
 fn utf16(data: &[u8], big_endian: bool) -> String {
-    let units = data.chunks_exact(2).map(|p| if big_endian { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) });
+    let units = data.as_chunks::<2>().0.iter().map(|&p| if big_endian { u16::from_be_bytes(p) } else { u16::from_le_bytes(p) });
     char::decode_utf16(units).map(|c| c.unwrap_or('\u{fffd}')).collect()
 }
 

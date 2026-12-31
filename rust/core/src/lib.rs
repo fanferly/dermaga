@@ -8,6 +8,7 @@ pub mod flow;
 pub mod hostkeys;
 pub mod importers;
 pub mod js;
+pub mod oldimport;
 pub mod paths;
 pub mod secrets;
 pub mod store;
