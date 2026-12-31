@@ -9,7 +9,7 @@ const [dir, modules] = process.argv.slice(2);
 const { Terminal } = require(path.resolve(modules, 'node_modules', '@xterm/headless'));
 
 async function replay(events, pty) {
-  const term = new Terminal({ cols: 124, rows: 48, scrollback: 10000, allowProposedApi: true, ...(pty ? { windowsPty: { backend: 'conpty', buildNumber: pty } } : {}) });
+  const term = new Terminal({ cols: 84, rows: 37, scrollback: 10000, allowProposedApi: true, ...(pty ? { windowsPty: { backend: 'conpty', buildNumber: pty } } : {}) });
   const write = (d) => new Promise((r) => term.write(d, r));
   const lines = () => { const b = term.buffer.active; return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true).trimEnd()); };
   const screen = () => lines().slice(term.buffer.active.baseY);
@@ -33,8 +33,8 @@ async function replay(events, pty) {
   };
   for (const e of events) {
     if (e.o) await write(Buffer.from(e.o, 'base64'));
-    else if (e.r) term.resize(e.r[0], e.r[1]);
-    else { check(); tag = e.m; }
+    else if (e.x) term.resize(e.x[0], e.x[1]);
+    else if (e.m) { check(); tag = e.m; }
   }
   check();
   return { checks, screen: screen(), all: lines() };
