@@ -141,7 +141,7 @@ mod system {
     /// Followed from parent to child. Console hosts are part of the terminal, not programs
     /// someone started.
     pub fn members(run: &Run) -> Vec<u32> {
-        let mut system = System::new();
+        let Ok(mut system) = System::new() else { return vec![] };
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
         let root = system.process(Pid::from_u32(run.pid)).map(|p| p.start_time());
         /* The number now belongs to someone else. */
@@ -173,7 +173,7 @@ mod system {
     }
 
     fn kill(pid: u32) {
-        let mut system = System::new();
+        let Ok(mut system) = System::new() else { return };
         let pid = Pid::from_u32(pid);
         system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
         if let Some(process) = system.process(pid) {

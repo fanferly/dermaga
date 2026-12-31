@@ -120,6 +120,7 @@ impl Secrets {
 }
 
 /// The encryption of this system.
+#[allow(clippy::default_constructed_unit_structs)] /* a unit struct on Windows only */
 pub fn system() -> Arc<dyn Cipher> {
     Arc::new(platform::System::default())
 }

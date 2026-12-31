@@ -71,6 +71,7 @@ pub fn find() -> Vec<Shell> {
     out
 }
 
+#[cfg(not(windows))]
 fn family(name: &str) -> &'static str {
     match name {
         "bash" | "sh" | "dash" | "zsh" | "ksh" | "ksh93" | "mksh" | "ash" | "rbash" => "posix",

@@ -23,13 +23,18 @@ pub fn run(cmd: &str, args: &[&str]) -> String {
 
 /// The sshd tests make a user account, so they need root; elsewhere they say so and pass.
 pub fn possible() -> bool {
-    let ok =
-        Path::new("/usr/sbin/sshd").exists() && std::fs::metadata("/proc/self").is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
-    if !ok {
-        assert!(std::env::var_os("REQUIRE_SSHD").is_none(), "REQUIRE_SSHD is set, but this is not root with sshd");
-        eprintln!("SKIPPED: needs root and /usr/sbin/sshd");
+    #[cfg(unix)]
+    {
+        let ok = Path::new("/usr/sbin/sshd").exists()
+            && std::fs::metadata("/proc/self").is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
+        if !ok {
+            assert!(std::env::var_os("REQUIRE_SSHD").is_none(), "REQUIRE_SSHD is set, but this is not root with sshd");
+            eprintln!("SKIPPED: needs root and /usr/sbin/sshd");
+        }
+        ok
     }
-    ok
+    #[cfg(not(unix))]
+    false
 }
 
 pub struct Sshd {
