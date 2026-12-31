@@ -156,6 +156,14 @@ jobs:
           "DERMAGA_EXE=$exe" >> $env:GITHUB_ENV
           $global:LASTEXITCODE = 0
 
+      # Steps run elevated here, and WebView2 then takes the debugging port only from a policy of
+      # this machine, not from the environment. It exists on this throwaway machine only.
+      - name: Let the test reach the page
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name 'dermaga-prototype.exe' -Value '--remote-debugging-port=9402' -PropertyType String -Force | Out-Null
+
       - name: Smoke test and both reports
         working-directory: prototype
         run: node scripts/smoke-windows.js target\release\dermaga-prototype.exe $env:DERMAGA_EXE "$env:RUNNER_TEMP\shots"
