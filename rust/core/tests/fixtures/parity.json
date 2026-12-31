@@ -1,0 +1,2766 @@
+{
+ "servers": [
+  {
+   "input": null,
+   "err": "Invalid server"
+  },
+  {
+   "input": 5,
+   "err": "Invalid server"
+  },
+  {
+   "input": "text",
+   "err": "Invalid server"
+  },
+  {
+   "input": [],
+   "err": "Invalid server"
+  },
+  {
+   "input": {},
+   "err": "Host is required"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": "2222"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 2222,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": ""
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": " 22 "
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": "0x16"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": "2.2e1"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": 0
+   },
+   "err": "Port must be between 1 and 65535"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": 65536
+   },
+   "err": "Port must be between 1 and 65535"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": 22.5
+   },
+   "err": "Port must be between 1 and 65535"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": "22a"
+   },
+   "err": "Port must be between 1 and 65535"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": null
+   },
+   "err": "Port must be between 1 and 65535"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": true
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 1,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": []
+   },
+   "err": "Port must be between 1 and 65535"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "port": {}
+   },
+   "err": "Port must be between 1 and 65535"
+  },
+  {
+   "input": {
+    "host": "",
+    "username": "sam",
+    "auth": "password"
+   },
+   "err": "Host is required"
+  },
+  {
+   "input": {
+    "host": "  padded.example.test  ",
+    "username": "sam",
+    "auth": "password"
+   },
+   "ok": {
+    "name": "padded.example.test",
+    "folderId": null,
+    "host": "padded.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "a b",
+    "username": "sam",
+    "auth": "password"
+   },
+   "err": "Host is not valid"
+  },
+  {
+   "input": {
+    "host": "-oX",
+    "username": "sam",
+    "auth": "password"
+   },
+   "err": "Host is not valid"
+  },
+  {
+   "input": {
+    "host": "a\u0001",
+    "username": "sam",
+    "auth": "password"
+   },
+   "err": "Host is not valid"
+  },
+  {
+   "input": {
+    "host": "a b",
+    "username": "sam",
+    "auth": "password"
+   },
+   "err": "Host is not valid"
+  },
+  {
+   "input": {
+    "host": 7,
+    "username": "sam",
+    "auth": "password"
+   },
+   "err": "Host must be text"
+  },
+  {
+   "input": {
+    "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "username": "sam",
+    "auth": "password"
+   },
+   "err": "Host is too long"
+  },
+  {
+   "input": {
+    "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "username": "sam",
+    "auth": "password"
+   },
+   "ok": {
+    "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "folderId": null,
+    "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "a\tb",
+    "auth": "password"
+   },
+   "err": "User name is not valid"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "auth": "password"
+   },
+   "err": "User name is too long"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": null,
+    "auth": "password"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "﻿ sam  ",
+    "auth": "password"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "none"
+   },
+   "err": "Unknown authentication type"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": null
+   },
+   "err": "Unknown authentication type"
+  },
+  {
+   "input": {
+    "host": "h.example.test"
+   },
+   "ok": {
+    "name": "h.example.test",
+    "folderId": null,
+    "host": "h.example.test",
+    "port": 22,
+    "username": "",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "key"
+   },
+   "err": "Key file is required"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "/home/sam/key"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "/home/sam/key",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "ask"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "ask",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "err": "Key file is too long"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "err": "Name is too long"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+   },
+   "ok": {
+    "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+   },
+   "err": "Name is too long"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "folderId": 5
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "folderId": ""
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "startDir": 5
+   },
+   "err": "Start folder must be text"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "startDir": "~/www",
+    "startInTerminal": true
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "~/www",
+    "startInTerminal": true,
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "startInTerminal": "yes"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "legacyAlgorithms": true
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": true,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "legacyAlgorithms": 1
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "note": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "err": "Note is too long"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "kind": "ssh"
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "kind": null
+   },
+   "err": "Unknown connection type"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "kind": "serial"
+   },
+   "err": "Unknown connection type"
+  },
+  {
+   "input": {
+    "host": "files.example.test",
+    "username": "sam",
+    "auth": "password",
+    "extra": "dropped",
+    "id": "zz",
+    "favorite": true
+   },
+   "ok": {
+    "name": "files.example.test",
+    "folderId": null,
+    "host": "files.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "startDir": "",
+    "legacyAlgorithms": false,
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "kind": "wsl"
+   },
+   "err": "Distribution is required"
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "Ubuntu-24.04"
+   },
+   "ok": {
+    "kind": "wsl",
+    "distro": "Ubuntu-24.04",
+    "name": "Ubuntu-24.04",
+    "folderId": null,
+    "username": "",
+    "startDir": "",
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "-d"
+   },
+   "err": "Distribution name is not valid"
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "A b (c)"
+   },
+   "ok": {
+    "kind": "wsl",
+    "distro": "A b (c)",
+    "name": "A b (c)",
+    "folderId": null,
+    "username": "",
+    "startDir": "",
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "ends "
+   },
+   "ok": {
+    "kind": "wsl",
+    "distro": "ends",
+    "name": "ends",
+    "folderId": null,
+    "username": "",
+    "startDir": "",
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "bad/name"
+   },
+   "err": "Distribution name is not valid"
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "Debian",
+    "username": "sam$"
+   },
+   "ok": {
+    "kind": "wsl",
+    "distro": "Debian",
+    "name": "Debian",
+    "folderId": null,
+    "username": "sam$",
+    "startDir": "",
+    "note": ""
+   }
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "Debian",
+    "username": "*"
+   },
+   "err": "User name is not valid"
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "Debian",
+    "username": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "err": "User name is not valid"
+  },
+  {
+   "input": {
+    "kind": "wsl",
+    "distro": "Debian",
+    "name": "Work",
+    "startInTerminal": true,
+    "note": "n",
+    "startDir": "/srv"
+   },
+   "ok": {
+    "kind": "wsl",
+    "distro": "Debian",
+    "name": "Work",
+    "folderId": null,
+    "username": "",
+    "startDir": "/srv",
+    "startInTerminal": true,
+    "note": "n"
+   }
+  }
+ ],
+ "stores": [
+  {
+   "name": "servers and groups",
+   "files": {},
+   "steps": [
+    [
+     "saveFolder",
+     {
+      "name": "Work",
+      "color": "blue"
+     }
+    ],
+    [
+     "saveFolder",
+     {
+      "name": "Inner",
+      "parentId": "$0"
+     }
+    ],
+    [
+     "saveFolder",
+     {
+      "name": "  "
+     }
+    ],
+    [
+     "saveFolder",
+     {
+      "name": "Odd",
+      "parentId": "nowhere",
+      "color": "red"
+     }
+    ],
+    [
+     "saveServer",
+     {
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "folderId": "$1"
+     }
+    ],
+    [
+     "saveServer",
+     {
+      "name": "Lost",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "folderId": "gone"
+     }
+    ],
+    [
+     "saveServer",
+     {
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "id": "gone"
+     }
+    ],
+    [
+     "saveServer",
+     {
+      "name": "Renamed",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "id": "$3",
+      "startInTerminal": true,
+      "startDir": "/srv"
+     }
+    ],
+    [
+     "saveServer",
+     {
+      "name": "Renamed",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "id": "$3"
+     }
+    ],
+    [
+     "saveServer",
+     {
+      "id": "$3",
+      "kind": "wsl",
+      "distro": "Debian"
+     }
+    ],
+    [
+     "saveServer",
+     {
+      "kind": "wsl",
+      "distro": "Debian"
+     }
+    ],
+    [
+     "setFavorite",
+     "$3",
+     true
+    ],
+    [
+     "setFavorite",
+     "$4",
+     true
+    ],
+    [
+     "setFavorite",
+     "$4",
+     false
+    ],
+    [
+     "setFavorite",
+     "gone",
+     true
+    ],
+    [
+     "saveFolder",
+     {
+      "id": "$1",
+      "color": "pink"
+     }
+    ],
+    [
+     "saveFolder",
+     {
+      "id": "$1",
+      "name": "Deeper",
+      "color": ""
+     }
+    ],
+    [
+     "saveFolder",
+     {
+      "id": "$1",
+      "name": ""
+     }
+    ],
+    [
+     "saveFolder",
+     {
+      "id": "gone",
+      "name": "x"
+     }
+    ],
+    [
+     "moveItems",
+     {
+      "servers": [
+       "$3",
+       "$4"
+      ],
+      "folders": []
+     },
+     "$0"
+    ],
+    [
+     "moveItems",
+     {
+      "servers": [],
+      "folders": [
+       "$0"
+      ]
+     },
+     "$1"
+    ],
+    [
+     "moveItems",
+     {
+      "servers": [
+       "gone"
+      ],
+      "folders": []
+     },
+     null
+    ],
+    [
+     "moveItems",
+     {
+      "servers": [],
+      "folders": []
+     },
+     "gone"
+    ],
+    [
+     "moveItems",
+     {
+      "servers": [
+       "$3",
+       "$3"
+      ],
+      "folders": [
+       "$1"
+      ]
+     },
+     null
+    ],
+    [
+     "undo",
+     1
+    ],
+    [
+     "moveItems",
+     {
+      "servers": [
+       "$4"
+      ],
+      "folders": [
+       "$2"
+      ]
+     },
+     "$0"
+    ],
+    [
+     "removeFolder",
+     "$0"
+    ],
+    [
+     "undo",
+     2
+    ],
+    [
+     "removeFolder",
+     "gone"
+    ],
+    [
+     "ensureFolder",
+     [
+      "Work",
+      "Inner",
+      "New"
+     ],
+     {
+      "[\"Work\"]": "green",
+      "[\"Work\",\"Inner\",\"New\"]": "teal"
+     }
+    ],
+    [
+     "removeServer",
+     "$4"
+    ],
+    [
+     "removeServers",
+     [
+      "$3",
+      "$5",
+      "gone"
+     ]
+    ]
+   ],
+   "results": [
+    {
+     "ok": {
+      "id": "$0",
+      "name": "Work",
+      "parentId": null,
+      "color": "blue"
+     }
+    },
+    {
+     "ok": {
+      "id": "$1",
+      "name": "Inner",
+      "parentId": "$0"
+     }
+    },
+    {
+     "err": "Group name is required"
+    },
+    {
+     "ok": {
+      "id": "$2",
+      "name": "Odd",
+      "parentId": null
+     }
+    },
+    {
+     "ok": {
+      "id": "$3",
+      "name": "Build box",
+      "folderId": "$1",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": false,
+      "note": ""
+     }
+    },
+    {
+     "ok": {
+      "id": "$4",
+      "name": "Lost",
+      "folderId": null,
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": false,
+      "note": ""
+     }
+    },
+    {
+     "err": "Server not found"
+    },
+    {
+     "ok": {
+      "id": "$3",
+      "name": "Renamed",
+      "folderId": null,
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "/srv",
+      "legacyAlgorithms": false,
+      "note": "",
+      "startInTerminal": true
+     }
+    },
+    {
+     "ok": {
+      "id": "$3",
+      "name": "Renamed",
+      "folderId": null,
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": false,
+      "note": ""
+     }
+    },
+    {
+     "err": "The connection type cannot be changed"
+    },
+    {
+     "ok": {
+      "id": "$5",
+      "kind": "wsl",
+      "distro": "Debian",
+      "name": "Debian",
+      "folderId": null,
+      "username": "",
+      "startDir": "",
+      "note": ""
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "err": "Server not found"
+    },
+    {
+     "ok": {
+      "id": "$1",
+      "name": "Inner",
+      "parentId": "$0",
+      "color": "pink"
+     }
+    },
+    {
+     "ok": {
+      "id": "$1",
+      "name": "Deeper",
+      "parentId": "$0",
+      "color": ""
+     }
+    },
+    {
+     "err": "Group name is required"
+    },
+    {
+     "err": "Group not found"
+    },
+    {
+     "ok": [
+      2,
+      0
+     ]
+    },
+    {
+     "err": "A group cannot be moved into itself"
+    },
+    {
+     "err": "Something to move is no longer there"
+    },
+    {
+     "err": "Group not found"
+    },
+    {
+     "ok": [
+      1,
+      1
+     ]
+    },
+    {
+     "ok": 1
+    },
+    {
+     "ok": [
+      1,
+      1
+     ]
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": 0
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    }
+   ],
+   "after": {
+    "servers.json": "{\n  \"version\": 1,\n  \"folders\": [\n    {\n      \"id\": \"$1\",\n      \"name\": \"Deeper\",\n      \"parentId\": null,\n      \"color\": \"\"\n    },\n    {\n      \"id\": \"$2\",\n      \"name\": \"Odd\",\n      \"parentId\": null\n    },\n    {\n      \"id\": \"$6\",\n      \"name\": \"Work\",\n      \"parentId\": null,\n      \"color\": \"green\"\n    },\n    {\n      \"id\": \"$7\",\n      \"name\": \"Inner\",\n      \"parentId\": \"$6\"\n    },\n    {\n      \"id\": \"$8\",\n      \"name\": \"New\",\n      \"parentId\": \"$7\",\n      \"color\": \"teal\"\n    }\n  ],\n  \"servers\": []\n}"
+   },
+   "settings": {
+    "fontSize": 14,
+    "sidebarWidth": 260,
+    "panelWidth": 380,
+    "panelOpen": true,
+    "showHidden": false,
+    "followTerminal": true,
+    "lastDownloadDir": "",
+    "localOpen": false,
+    "localShowHidden": false,
+    "localSplit": 0.5,
+    "termHeight": 260,
+    "lastLocalDir": "",
+    "localDirs": {},
+    "editor": "auto",
+    "editorPath": "",
+    "sidebarCollapsed": false,
+    "updateCheck": true,
+    "lastUpdateCheck": 0,
+    "skippedVersion": "",
+    "lastUpdateDir": "",
+    "lastShell": "",
+    "pinLocal": false,
+    "updatePrereleases": true,
+    "networkKeys": [],
+    "columns": {},
+    "keepDates": true,
+    "bookmarks": {},
+    "recent": {},
+    "splitDirection": "row",
+    "concurrency": 2,
+    "notifyTransfers": true,
+    "activityHeight": 176,
+    "tabColors": true,
+    "defaultShell": ""
+   },
+   "notices": []
+  },
+  {
+   "name": "bookmarks, recent folders and settings",
+   "files": {
+    "servers.json": "{\"version\":1,\"folders\":[],\"servers\":[{\"id\":\"s1\",\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"later\":{\"field\":1}}],\"unknownTop\":[1,2]}",
+    "settings.json": "{\"concurrency\":9,\"fontSize\":40,\"columns\":{\"remote\":{\"shown\":[\"link\",\"size\",\"bad\"],\"widths\":{\"size\":1,\"type\":900,\"x\":5}},\"other\":1},\"bookmarks\":{\"s1\":[\"/a\",\"/a\",\"\",7,\"/b\"],\"../x\":[\"/c\"]},\"recent\":{\"s1\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"]},\"futureSetting\":true}"
+   },
+   "steps": [
+    [
+     "places",
+     "s1"
+    ],
+    [
+     "addBookmark",
+     "s1",
+     "/srv/www"
+    ],
+    [
+     "addBookmark",
+     "s1",
+     "/srv/www"
+    ],
+    [
+     "addBookmark",
+     "@local",
+     "C:\\work"
+    ],
+    [
+     "addBookmark",
+     "s1",
+     ""
+    ],
+    [
+     "removeBookmark",
+     "s1",
+     "/a"
+    ],
+    [
+     "removeBookmark",
+     "@local",
+     "C:\\work"
+    ],
+    [
+     "addRecent",
+     "s1",
+     "/var/log"
+    ],
+    [
+     "addRecent",
+     "s1",
+     "/var/log"
+    ],
+    [
+     "addRecent",
+     "s1",
+     "3"
+    ],
+    [
+     "addRecent",
+     "s1",
+     ""
+    ],
+    [
+     "setSettings",
+     {
+      "fontSize": 13.5,
+      "sidebarWidth": 10,
+      "panelWidth": 5000,
+      "concurrency": 3,
+      "localSplit": 0.9,
+      "panelOpen": false,
+      "showHidden": "yes",
+      "lastShell": "cmd",
+      "unknown": 1,
+      "editor": "kate",
+      "splitDirection": "col",
+      "defaultShell": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tabColors": false,
+      "termHeight": -5
+     }
+    ],
+    [
+     "setSettings",
+     {
+      "columns": {
+       "local": {
+        "shown": [
+         "mtime",
+         "size"
+        ],
+        "widths": {
+         "mtime": 120.5
+        }
+       }
+      },
+      "networkKeys": [
+       "\\\\host.example.test\\share\\key",
+       5
+      ],
+      "localDirs": {
+       "s1": "/home"
+      },
+      "localSplit": 0.5,
+      "activityHeight": 150.4
+     }
+    ],
+    [
+     "setFavorite",
+     "s1",
+     true
+    ],
+    [
+     "saveServer",
+     {
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "id": "s1",
+      "note": "kept fields"
+     }
+    ],
+    [
+     "removeServer",
+     "s1"
+    ]
+   ],
+   "results": [
+    {
+     "ok": {
+      "bookmarks": [
+       "/a",
+       "/b"
+      ],
+      "recent": [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5"
+      ]
+     }
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "err": "This folder cannot be bookmarked"
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": null
+    },
+    {
+     "ok": {
+      "id": "s1",
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "later": {
+       "field": 1
+      },
+      "favorite": true,
+      "folderId": null,
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": false,
+      "note": "kept fields"
+     }
+    },
+    {
+     "ok": null
+    }
+   ],
+   "after": {
+    "servers.json": "{\n  \"version\": 1,\n  \"folders\": [],\n  \"servers\": [],\n  \"unknownTop\": [\n    1,\n    2\n  ]\n}",
+    "settings.json": "{\n  \"fontSize\": 14,\n  \"sidebarWidth\": 160,\n  \"panelWidth\": 900,\n  \"panelOpen\": false,\n  \"showHidden\": false,\n  \"followTerminal\": true,\n  \"lastDownloadDir\": \"\",\n  \"localOpen\": false,\n  \"localShowHidden\": false,\n  \"localSplit\": 0.5,\n  \"termHeight\": 0,\n  \"lastLocalDir\": \"\",\n  \"localDirs\": {\n    \"s1\": \"/home\"\n  },\n  \"editor\": \"kate\",\n  \"editorPath\": \"\",\n  \"sidebarCollapsed\": false,\n  \"updateCheck\": true,\n  \"lastUpdateCheck\": 0,\n  \"skippedVersion\": \"\",\n  \"lastUpdateDir\": \"\",\n  \"lastShell\": \"cmd\",\n  \"pinLocal\": false,\n  \"updatePrereleases\": true,\n  \"networkKeys\": [\n    \"\\\\\\\\host.example.test\\\\share\\\\key\"\n  ],\n  \"columns\": {\n    \"remote\": {\n      \"shown\": [\n        \"size\",\n        \"link\"\n      ],\n      \"widths\": {\n        \"size\": 40,\n        \"type\": 600\n      }\n    },\n    \"local\": {\n      \"shown\": [\n        \"size\",\n        \"mtime\"\n      ],\n      \"widths\": {\n        \"mtime\": 121\n      }\n    }\n  },\n  \"keepDates\": true,\n  \"bookmarks\": {},\n  \"recent\": {},\n  \"splitDirection\": \"col\",\n  \"concurrency\": 3,\n  \"notifyTransfers\": true,\n  \"activityHeight\": 150,\n  \"tabColors\": false,\n  \"defaultShell\": \"\",\n  \"futureSetting\": true\n}"
+   },
+   "settings": {
+    "fontSize": 14,
+    "sidebarWidth": 160,
+    "panelWidth": 900,
+    "panelOpen": false,
+    "showHidden": false,
+    "followTerminal": true,
+    "lastDownloadDir": "",
+    "localOpen": false,
+    "localShowHidden": false,
+    "localSplit": 0.5,
+    "termHeight": 0,
+    "lastLocalDir": "",
+    "localDirs": {
+     "s1": "/home"
+    },
+    "editor": "kate",
+    "editorPath": "",
+    "sidebarCollapsed": false,
+    "updateCheck": true,
+    "lastUpdateCheck": 0,
+    "skippedVersion": "",
+    "lastUpdateDir": "",
+    "lastShell": "cmd",
+    "pinLocal": false,
+    "updatePrereleases": true,
+    "networkKeys": [
+     "\\\\host.example.test\\share\\key"
+    ],
+    "columns": {
+     "remote": {
+      "shown": [
+       "size",
+       "link"
+      ],
+      "widths": {
+       "size": 40,
+       "type": 600
+      }
+     },
+     "local": {
+      "shown": [
+       "size",
+       "mtime"
+      ],
+      "widths": {
+       "mtime": 121
+      }
+     }
+    },
+    "keepDates": true,
+    "bookmarks": {},
+    "recent": {},
+    "splitDirection": "col",
+    "concurrency": 3,
+    "notifyTransfers": true,
+    "activityHeight": 150,
+    "tabColors": false,
+    "defaultShell": "",
+    "futureSetting": true
+   },
+   "notices": []
+  },
+  {
+   "name": "damaged files",
+   "files": {
+    "servers.json": "{\"version\":1,\"folders\":{}}",
+    "settings.json": "not json"
+   },
+   "steps": [
+    [
+     "list"
+    ],
+    [
+     "saveFolder",
+     {
+      "name": "After"
+     }
+    ]
+   ],
+   "results": [
+    {
+     "ok": {
+      "folders": [],
+      "servers": []
+     }
+    },
+    {
+     "ok": {
+      "id": "$0",
+      "name": "After",
+      "parentId": null
+     }
+    }
+   ],
+   "after": {
+    "servers.json": "{\n  \"version\": 1,\n  \"folders\": [\n    {\n      \"id\": \"$0\",\n      \"name\": \"After\",\n      \"parentId\": null\n    }\n  ],\n  \"servers\": []\n}",
+    "servers.json.broken-T": "{\"version\":1,\"folders\":{}}",
+    "settings.json": "not json",
+    "settings.json.broken-T": "not json"
+   },
+   "settings": {
+    "fontSize": 14,
+    "sidebarWidth": 260,
+    "panelWidth": 380,
+    "panelOpen": true,
+    "showHidden": false,
+    "followTerminal": true,
+    "lastDownloadDir": "",
+    "localOpen": false,
+    "localShowHidden": false,
+    "localSplit": 0.5,
+    "termHeight": 260,
+    "lastLocalDir": "",
+    "localDirs": {},
+    "editor": "auto",
+    "editorPath": "",
+    "sidebarCollapsed": false,
+    "updateCheck": true,
+    "lastUpdateCheck": 0,
+    "skippedVersion": "",
+    "lastUpdateDir": "",
+    "lastShell": "",
+    "pinLocal": false,
+    "updatePrereleases": true,
+    "networkKeys": [],
+    "columns": {},
+    "keepDates": true,
+    "bookmarks": {},
+    "recent": {},
+    "splitDirection": "row",
+    "concurrency": 2,
+    "notifyTransfers": true,
+    "activityHeight": 176,
+    "tabColors": true,
+    "defaultShell": ""
+   },
+   "notices": [
+    "servers.json was damaged and could not be read. A copy was saved as servers.json.broken-T and the app started with an empty one.",
+    "settings.json was damaged and could not be read. A copy was saved as settings.json.broken-T and the app started with an empty one."
+   ]
+  },
+  {
+   "name": "byte order mark",
+   "files": {
+    "servers.json": "﻿{\"version\":1,\"folders\":[],\"servers\":[]}"
+   },
+   "steps": [
+    [
+     "list"
+    ]
+   ],
+   "results": [
+    {
+     "ok": {
+      "folders": [],
+      "servers": []
+     }
+    }
+   ],
+   "after": {
+    "servers.json": "﻿{\"version\":1,\"folders\":[],\"servers\":[]}"
+   },
+   "settings": {
+    "fontSize": 14,
+    "sidebarWidth": 260,
+    "panelWidth": 380,
+    "panelOpen": true,
+    "showHidden": false,
+    "followTerminal": true,
+    "lastDownloadDir": "",
+    "localOpen": false,
+    "localShowHidden": false,
+    "localSplit": 0.5,
+    "termHeight": 260,
+    "lastLocalDir": "",
+    "localDirs": {},
+    "editor": "auto",
+    "editorPath": "",
+    "sidebarCollapsed": false,
+    "updateCheck": true,
+    "lastUpdateCheck": 0,
+    "skippedVersion": "",
+    "lastUpdateDir": "",
+    "lastShell": "",
+    "pinLocal": false,
+    "updatePrereleases": true,
+    "networkKeys": [],
+    "columns": {},
+    "keepDates": true,
+    "bookmarks": {},
+    "recent": {},
+    "splitDirection": "row",
+    "concurrency": 2,
+    "notifyTransfers": true,
+    "activityHeight": 176,
+    "tabColors": true,
+    "defaultShell": ""
+   },
+   "notices": []
+  },
+  {
+   "name": "import",
+   "files": {},
+   "steps": [
+    [
+     "importServers",
+     [
+      {
+       "name": "Build box",
+       "host": "build.example.test",
+       "port": 22,
+       "username": "sam",
+       "auth": "password",
+       "folderPath": [
+        "A",
+        "B"
+       ]
+      },
+      {
+       "host": ""
+      },
+      {
+       "name": "Two",
+       "host": "build.example.test",
+       "port": 22,
+       "username": "sam",
+       "auth": "password",
+       "folderPath": [
+        "A"
+       ]
+      },
+      {
+       "name": "Three",
+       "host": "build.example.test",
+       "port": 22,
+       "username": "sam",
+       "auth": "password",
+       "folderPath": [
+        "  ",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+       ]
+      },
+      {
+       "kind": "wsl",
+       "distro": "Debian",
+       "folderPath": []
+      }
+     ],
+     {
+      "[\"A\"]": "orange",
+      "[\"A\",\"B\"]": "nothing"
+     }
+    ]
+   ],
+   "results": [
+    {
+     "ok": 4
+    }
+   ],
+   "after": {
+    "servers.json": "{\n  \"version\": 1,\n  \"folders\": [\n    {\n      \"id\": \"$0\",\n      \"name\": \"A\",\n      \"parentId\": null,\n      \"color\": \"orange\"\n    },\n    {\n      \"id\": \"$1\",\n      \"name\": \"B\",\n      \"parentId\": \"$0\"\n    },\n    {\n      \"id\": \"$2\",\n      \"name\": \"Folder\",\n      \"parentId\": null\n    },\n    {\n      \"id\": \"$3\",\n      \"name\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n      \"parentId\": \"$2\"\n    }\n  ],\n  \"servers\": [\n    {\n      \"id\": \"$4\",\n      \"name\": \"Build box\",\n      \"folderId\": \"$1\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"keyPath\": \"\",\n      \"startDir\": \"\",\n      \"legacyAlgorithms\": false,\n      \"note\": \"\"\n    },\n    {\n      \"id\": \"$5\",\n      \"name\": \"Two\",\n      \"folderId\": \"$0\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"keyPath\": \"\",\n      \"startDir\": \"\",\n      \"legacyAlgorithms\": false,\n      \"note\": \"\"\n    },\n    {\n      \"id\": \"$6\",\n      \"name\": \"Three\",\n      \"folderId\": \"$3\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"keyPath\": \"\",\n      \"startDir\": \"\",\n      \"legacyAlgorithms\": false,\n      \"note\": \"\"\n    },\n    {\n      \"id\": \"$7\",\n      \"kind\": \"wsl\",\n      \"distro\": \"Debian\",\n      \"name\": \"Debian\",\n      \"folderId\": null,\n      \"username\": \"\",\n      \"startDir\": \"\",\n      \"note\": \"\"\n    }\n  ]\n}"
+   },
+   "settings": {
+    "fontSize": 14,
+    "sidebarWidth": 260,
+    "panelWidth": 380,
+    "panelOpen": true,
+    "showHidden": false,
+    "followTerminal": true,
+    "lastDownloadDir": "",
+    "localOpen": false,
+    "localShowHidden": false,
+    "localSplit": 0.5,
+    "termHeight": 260,
+    "lastLocalDir": "",
+    "localDirs": {},
+    "editor": "auto",
+    "editorPath": "",
+    "sidebarCollapsed": false,
+    "updateCheck": true,
+    "lastUpdateCheck": 0,
+    "skippedVersion": "",
+    "lastUpdateDir": "",
+    "lastShell": "",
+    "pinLocal": false,
+    "updatePrereleases": true,
+    "networkKeys": [],
+    "columns": {},
+    "keepDates": true,
+    "bookmarks": {},
+    "recent": {},
+    "splitDirection": "row",
+    "concurrency": 2,
+    "notifyTransfers": true,
+    "activityHeight": 176,
+    "tabColors": true,
+    "defaultShell": ""
+   },
+   "notices": []
+  }
+ ],
+ "exchange": [
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}]}",
+   "ok": {
+    "items": [
+     {
+      "ref": "s1",
+      "folderPath": [
+       "Work",
+       "Inner"
+      ],
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": true,
+      "note": "é \"quoted\""
+     },
+     {
+      "ref": "s2",
+      "folderPath": [],
+      "name": "Key",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "key",
+      "keyPath": "C:\\keys\\id",
+      "startDir": "/srv",
+      "startInTerminal": true,
+      "legacyAlgorithms": false,
+      "note": ""
+     },
+     {
+      "ref": "s3",
+      "folderPath": [
+       "Work"
+      ],
+      "kind": "wsl",
+      "distro": "Debian",
+      "name": "Debian",
+      "username": "",
+      "startDir": "",
+      "note": ""
+     }
+    ],
+    "emptyFolders": [
+     [
+      "Empty"
+     ]
+    ],
+    "skipped": 0,
+    "colors": {
+     "[\"Work\"]": "blue"
+    },
+    "secrets": false
+   }
+  },
+  {
+   "text": "﻿{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}]}",
+   "ok": {
+    "items": [
+     {
+      "ref": "s1",
+      "folderPath": [
+       "Work",
+       "Inner"
+      ],
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": true,
+      "note": "é \"quoted\""
+     },
+     {
+      "ref": "s2",
+      "folderPath": [],
+      "name": "Key",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "key",
+      "keyPath": "C:\\keys\\id",
+      "startDir": "/srv",
+      "startInTerminal": true,
+      "legacyAlgorithms": false,
+      "note": ""
+     },
+     {
+      "ref": "s3",
+      "folderPath": [
+       "Work"
+      ],
+      "kind": "wsl",
+      "distro": "Debian",
+      "name": "Debian",
+      "username": "",
+      "startDir": "",
+      "note": ""
+     }
+    ],
+    "emptyFolders": [
+     [
+      "Empty"
+     ]
+    ],
+    "skipped": 0,
+    "colors": {
+     "[\"Work\"]": "blue"
+    },
+    "secrets": false
+   }
+  },
+  {
+   "text": "nonsense",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "[]",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":2,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}]}",
+   "err": "This connections file was made by a different version and cannot be read."
+  },
+  {
+   "text": "{\"format\":\"other\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}]}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":{}}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[1],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}]}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"x\",\"name\":\" \"}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}]}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"name\":\"n\"}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}]}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"host\":\"\"},{\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"id\":7,\"folderId\":\"f1\"}]}",
+   "ok": {
+    "items": [
+     {
+      "ref": "",
+      "folderPath": [
+       "Work"
+      ],
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": false,
+      "note": ""
+     }
+    ],
+    "emptyFolders": [
+     [
+      "Work",
+      "Inner"
+     ],
+     [
+      "Empty"
+     ]
+    ],
+    "skipped": 1,
+    "colors": {
+     "[\"Work\"]": "blue"
+    },
+    "secrets": false
+   }
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"a\",\"name\":\"A\",\"parentId\":\"b\"},{\"id\":\"b\",\"name\":\"B\",\"parentId\":\"a\"}],\"servers\":[{\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"folderId\":\"a\"}]}",
+   "ok": {
+    "items": [
+     {
+      "ref": "",
+      "folderPath": [
+       "B",
+       "A"
+      ],
+      "name": "Build box",
+      "host": "build.example.test",
+      "port": 22,
+      "username": "sam",
+      "auth": "password",
+      "keyPath": "",
+      "startDir": "",
+      "legacyAlgorithms": false,
+      "note": ""
+     }
+    ],
+    "emptyFolders": [],
+    "skipped": 0,
+    "colors": {},
+    "secrets": false
+   }
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}],\"secrets\":null}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}],\"secrets\":{\"kdf\":\"pbkdf2\"}}",
+   "err": "This is not a valid Dermaga connections file."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}],\"secrets\":{\"kdf\":\"scrypt\",\"N\":3,\"r\":8,\"p\":1}}",
+   "err": "The file uses encryption settings that are not accepted."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}],\"secrets\":{\"kdf\":\"scrypt\",\"N\":1048576,\"r\":16,\"p\":4}}",
+   "err": "The file uses encryption settings that are not accepted."
+  },
+  {
+   "text": "{\"format\":\"dermaga-connections\",\"version\":1,\"folders\":[{\"id\":\"f1\",\"name\":\"Work\",\"parentId\":null,\"color\":\"blue\",\"extra\":1},{\"id\":\"f2\",\"name\":\" Inner \",\"parentId\":\"f1\",\"color\":\"no\"},{\"id\":\"f3\",\"name\":\"Empty\",\"parentId\":null}],\"servers\":[{\"id\":\"s1\",\"folderId\":\"f2\",\"favorite\":true,\"name\":\"Build box\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"password\",\"legacyAlgorithms\":true,\"note\":\"é \\\"quoted\\\"  \"},{\"id\":\"s2\",\"folderId\":null,\"name\":\"Key\",\"host\":\"build.example.test\",\"port\":22,\"username\":\"sam\",\"auth\":\"key\",\"keyPath\":\"C:\\\\keys\\\\id\",\"startDir\":\"/srv\",\"startInTerminal\":true},{\"id\":\"s3\",\"kind\":\"wsl\",\"distro\":\"Debian\",\"name\":\"Debian\",\"folderId\":\"f1\",\"username\":\"\",\"startDir\":\"\",\"note\":\"\"}],\"secrets\":{\"kdf\":\"scrypt\",\"N\":16384,\"r\":8,\"p\":1,\"salt\":\"AAAA\",\"iv\":\"AAAA\",\"tag\":\"AAAA\",\"data\":\"\"}}",
+   "err": "This is not a valid Dermaga connections file."
+  }
+ ],
+ "exports": {
+  "data": {
+   "folders": [
+    {
+     "id": "f1",
+     "name": "Work",
+     "parentId": null,
+     "color": "blue",
+     "extra": 1
+    },
+    {
+     "id": "f2",
+     "name": " Inner ",
+     "parentId": "f1",
+     "color": "no"
+    },
+    {
+     "id": "f3",
+     "name": "Empty",
+     "parentId": null
+    }
+   ],
+   "servers": [
+    {
+     "id": "s1",
+     "folderId": "f2",
+     "favorite": true,
+     "name": "Build box",
+     "host": "build.example.test",
+     "port": 22,
+     "username": "sam",
+     "auth": "password",
+     "legacyAlgorithms": true,
+     "note": "é \"quoted\"  "
+    },
+    {
+     "id": "s2",
+     "folderId": null,
+     "name": "Key",
+     "host": "build.example.test",
+     "port": 22,
+     "username": "sam",
+     "auth": "key",
+     "keyPath": "C:\\keys\\id",
+     "startDir": "/srv",
+     "startInTerminal": true
+    },
+    {
+     "id": "s3",
+     "kind": "wsl",
+     "distro": "Debian",
+     "name": "Debian",
+     "folderId": "f1",
+     "username": "",
+     "startDir": "",
+     "note": ""
+    }
+   ]
+  },
+  "plain": "{\n  \"format\": \"dermaga-connections\",\n  \"version\": 1,\n  \"exportedAt\": \"2026-12-31T03:00:19.824Z\",\n  \"folders\": [\n    {\n      \"id\": \"f1\",\n      \"name\": \"Work\",\n      \"parentId\": null,\n      \"color\": \"blue\"\n    },\n    {\n      \"id\": \"f2\",\n      \"name\": \" Inner \",\n      \"parentId\": \"f1\"\n    },\n    {\n      \"id\": \"f3\",\n      \"name\": \"Empty\",\n      \"parentId\": null\n    }\n  ],\n  \"servers\": [\n    {\n      \"id\": \"s1\",\n      \"name\": \"Build box\",\n      \"folderId\": \"f2\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"legacyAlgorithms\": true,\n      \"note\": \"é \\\"quoted\\\"  \"\n    },\n    {\n      \"id\": \"s2\",\n      \"name\": \"Key\",\n      \"folderId\": null,\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"key\",\n      \"keyPath\": \"C:\\\\keys\\\\id\",\n      \"startDir\": \"/srv\",\n      \"startInTerminal\": true\n    },\n    {\n      \"id\": \"s3\",\n      \"kind\": \"wsl\",\n      \"distro\": \"Debian\",\n      \"name\": \"Debian\",\n      \"folderId\": \"f1\",\n      \"username\": \"\",\n      \"startDir\": \"\",\n      \"note\": \"\"\n    }\n  ]\n}",
+  "password": "invented file password",
+  "secrets": {
+   "s1": {
+    "password": "pässword ✓"
+   },
+   "s2": {
+    "passphrase": "phrase"
+   }
+  },
+  "sealed": "{\n  \"format\": \"dermaga-connections\",\n  \"version\": 1,\n  \"exportedAt\": \"2026-12-31T03:00:19.824Z\",\n  \"folders\": [\n    {\n      \"id\": \"f1\",\n      \"name\": \"Work\",\n      \"parentId\": null,\n      \"color\": \"blue\"\n    },\n    {\n      \"id\": \"f2\",\n      \"name\": \" Inner \",\n      \"parentId\": \"f1\"\n    },\n    {\n      \"id\": \"f3\",\n      \"name\": \"Empty\",\n      \"parentId\": null\n    }\n  ],\n  \"servers\": [\n    {\n      \"id\": \"s1\",\n      \"name\": \"Build box\",\n      \"folderId\": \"f2\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"legacyAlgorithms\": true,\n      \"note\": \"é \\\"quoted\\\"  \"\n    },\n    {\n      \"id\": \"s2\",\n      \"name\": \"Key\",\n      \"folderId\": null,\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"key\",\n      \"keyPath\": \"C:\\\\keys\\\\id\",\n      \"startDir\": \"/srv\",\n      \"startInTerminal\": true\n    },\n    {\n      \"id\": \"s3\",\n      \"kind\": \"wsl\",\n      \"distro\": \"Debian\",\n      \"name\": \"Debian\",\n      \"folderId\": \"f1\",\n      \"username\": \"\",\n      \"startDir\": \"\",\n      \"note\": \"\"\n    }\n  ],\n  \"secrets\": {\n    \"kdf\": \"scrypt\",\n    \"N\": 131072,\n    \"r\": 8,\n    \"p\": 1,\n    \"salt\": \"h7I+EVuRUDokvpPfd55Ylg==\",\n    \"iv\": \"9HISsLyh/2Phrmgz\",\n    \"tag\": \"nEGIWLoGgkzqSRo962UmjQ==\",\n    \"data\": \"abY0AaKDaySbjVww9fpGmmSBM9OQVC9O6xO/xls3IV/mCPeejZk/84HlfxZOE9bQKbOx9AvnrrFVXDoZn0OyMg==\"\n  }\n}"
+ },
+ "reg": {
+  "text": "HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\Default%20Settings\r\n    HostName    REG_SZ    \r\n\r\nHKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\web%20one\r\n    HostName    REG_SZ    sam@web.example.test\r\n    PortNumber    REG_DWORD    0x8ae\r\n    Protocol    REG_SZ    ssh\r\n    Password    REG_SZ    never-read\r\n\r\nHKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\%C3%A9t%ZZ\r\n    HostName    REG_SZ    db.example.test\r\n    UserName    REG_SZ    admin\r\n    PublicKeyFile    REG_SZ    C:\\keys\\db.ppk\r\n    PortNumber    REG_DWORD    0x0\r\n\r\nHKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\serial\r\n    HostName    REG_SZ    COM1\r\n    Protocol    REG_SZ    serial\r\n\r\nHKEY_LOCAL_MACHINE\\Other\r\n    HostName    REG_SZ    stray.example.test",
+  "items": [
+   {
+    "name": "web one",
+    "host": "web.example.test",
+    "port": 2222,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "folderPath": []
+   },
+   {
+    "name": "Ã©t%ZZ",
+    "host": "db.example.test",
+    "port": 22,
+    "username": "admin",
+    "auth": "key",
+    "keyPath": "C:\\keys\\db.ppk",
+    "folderPath": []
+   }
+  ],
+  "skipped": 2
+ },
+ "mtputty": [
+  {
+   "text": "",
+   "items": [],
+   "skipped": 0,
+   "nodes": 0
+  },
+  {
+   "text": "not xml <",
+   "items": [],
+   "skipped": 0,
+   "nodes": 0
+  },
+  {
+   "text": "<?xml version=\"1.0\"?><!-- c --><Servers><Putty><Node Type=\"0\"><DisplayName>Prod &amp; &#x41;&#66; &bad;</DisplayName><Node Type=\"1\"><DisplayName>one</DisplayName><ServerName>sam@one.example.test</ServerName><Port>2200</Port><PuttyConType>4</PuttyConType><Password>never-read</Password></Node><Node ><DisplayName></DisplayName><Node Type=\"1\"><DisplayName><![CDATA[two <x>]]></DisplayName><ServerName>two.example.test</ServerName><UserName> kim </UserName></Node></Node></Node></Putty></Servers>",
+   "items": [
+    {
+     "name": "one",
+     "host": "one.example.test",
+     "port": 2200,
+     "username": "sam",
+     "auth": "password",
+     "keyPath": "",
+     "folderPath": [
+      "Prod & AB &bad;"
+     ]
+    },
+    {
+     "name": "two <x>",
+     "host": "two.example.test",
+     "port": 22,
+     "username": "kim",
+     "auth": "password",
+     "keyPath": "",
+     "folderPath": [
+      "Prod & AB &bad;",
+      "Folder"
+     ]
+    }
+   ],
+   "skipped": 0,
+   "nodes": 4
+  },
+  {
+   "text": "<a><Node Type=\"1\"><ServerName>telnet.example.test</ServerName><PuttyConType>1</PuttyConType></Node><Node Type=\"1\"><ServerName>sshswitch.example.test</ServerName><PuttyConType>1</PuttyConType><CLParams>x -ssh y</CLParams></Node><Node Type=\"1\"><SavedSession>web one</SavedSession></Node><Node Type=\"1\"><SavedSession>Default Settings</SavedSession></Node><Node Type=\"1\"><ServerName>has space</ServerName></Node><Node Type=\"1\"><DisplayName>bigport</DisplayName><ServerName>p.example.test</ServerName><Port>70000</Port></Node></a>",
+   "items": [
+    {
+     "name": "sshswitch.example.test",
+     "host": "sshswitch.example.test",
+     "port": 22,
+     "username": "",
+     "auth": "password",
+     "keyPath": "",
+     "folderPath": []
+    },
+    {
+     "name": "web.example.test",
+     "host": "web.example.test",
+     "port": 2222,
+     "username": "sam",
+     "auth": "password",
+     "keyPath": "",
+     "folderPath": []
+    },
+    {
+     "name": "bigport",
+     "host": "p.example.test",
+     "port": 22,
+     "username": "",
+     "auth": "password",
+     "keyPath": "",
+     "folderPath": []
+    }
+   ],
+   "skipped": 3,
+   "nodes": 6
+  },
+  {
+   "text": "<Node Type=\"0\" DisplayName=\"A\"><Node Type=\"0\" DisplayName=\"B\"><Node Type=\"1\" ServerName='x.example.test' DisplayName='q\"uote'/></Node></Node></Nope>",
+   "items": [
+    {
+     "name": "q\"uote",
+     "host": "x.example.test",
+     "port": 22,
+     "username": "",
+     "auth": "password",
+     "keyPath": "",
+     "folderPath": [
+      "A",
+      "B"
+     ]
+    }
+   ],
+   "skipped": 0,
+   "nodes": 3
+  },
+  {
+   "text": "<Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node Type=\"0\" DisplayName=\"d\"><Node ServerName=\"deep.example.test\"/></Node></Node></Node></Node></Node></Node></Node></Node></Node></Node></Node></Node>",
+   "items": [
+    {
+     "name": "deep.example.test",
+     "host": "deep.example.test",
+     "port": 22,
+     "username": "",
+     "auth": "password",
+     "keyPath": "",
+     "folderPath": [
+      "d",
+      "d",
+      "d",
+      "d",
+      "d",
+      "d",
+      "d",
+      "d"
+     ]
+    }
+   ],
+   "skipped": 0,
+   "nodes": 13
+  }
+ ],
+ "decode": [
+  {
+   "bytes": "cGxhaW4gw6k=",
+   "text": "plain é"
+  },
+  {
+   "bytes": "77u/Ym9t",
+   "text": "﻿bom"
+  },
+  {
+   "bytes": "//53AGkAZABlACAA6QA=",
+   "text": "wide é"
+  },
+  {
+   "bytes": "/v8AdwBpAGQAZQAgAOk=",
+   "text": "wide é"
+  },
+  {
+   "bytes": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0id2luZG93cy0xMjUyIj8+6Q==",
+   "text": "<?xml version=\"1.0\" encoding=\"windows-1252\"?>é"
+  },
+  {
+   "bytes": "//5B",
+   "text": ""
+  },
+  {
+   "bytes": "/v8AQQA=",
+   "text": "A"
+  },
+  {
+   "bytes": "YcM=",
+   "text": "a�"
+  }
+ ],
+ "duplicates": {
+  "existing": [
+   {
+    "host": "WEB.example.test",
+    "port": 22,
+    "username": "sam"
+   },
+   {
+    "kind": "wsl",
+    "distro": "Debian",
+    "username": "kim"
+   }
+  ],
+  "incoming": [
+   {
+    "host": "web.example.test",
+    "port": 22,
+    "username": "sam"
+   },
+   {
+    "host": "web.example.test",
+    "port": 23,
+    "username": "sam"
+   },
+   {
+    "host": "web.example.test",
+    "port": 23,
+    "username": "sam"
+   },
+   {
+    "kind": "wsl",
+    "distro": "debian",
+    "username": ""
+   },
+   {
+    "kind": "wsl",
+    "distro": "Debian",
+    "username": "sam"
+   },
+   {
+    "kind": "wsl",
+    "distro": "Arch",
+    "username": ""
+   },
+   {
+    "kind": "wsl",
+    "distro": "arch",
+    "username": "x"
+   }
+  ],
+  "out": [
+   {
+    "host": "web.example.test",
+    "port": 22,
+    "username": "sam",
+    "duplicate": true
+   },
+   {
+    "host": "web.example.test",
+    "port": 23,
+    "username": "sam",
+    "duplicate": false
+   },
+   {
+    "host": "web.example.test",
+    "port": 23,
+    "username": "sam",
+    "duplicate": true
+   },
+   {
+    "kind": "wsl",
+    "distro": "debian",
+    "username": "",
+    "duplicate": true
+   },
+   {
+    "kind": "wsl",
+    "distro": "Debian",
+    "username": "sam",
+    "duplicate": false
+   },
+   {
+    "kind": "wsl",
+    "distro": "Arch",
+    "username": "",
+    "duplicate": false
+   },
+   {
+    "kind": "wsl",
+    "distro": "arch",
+    "username": "x",
+    "duplicate": false
+   }
+  ]
+ },
+ "network": [
+  {
+   "path": "",
+   "win32": false,
+   "linux": false
+  },
+  {
+   "path": "C:\\a",
+   "win32": false,
+   "linux": false
+  },
+  {
+   "path": "/home/a",
+   "win32": false,
+   "linux": false
+  },
+  {
+   "path": "\\\\host\\share",
+   "win32": true,
+   "linux": false
+  },
+  {
+   "path": "//host/share",
+   "win32": true,
+   "linux": false
+  },
+  {
+   "path": "\\\\?\\C:\\x",
+   "win32": false,
+   "linux": false
+  },
+  {
+   "path": "\\\\.\\c:\\x",
+   "win32": false,
+   "linux": false
+  },
+  {
+   "path": "\\\\?\\C:\\x\\..\\y",
+   "win32": true,
+   "linux": false
+  },
+  {
+   "path": "\\??\\D:\\k",
+   "win32": false,
+   "linux": false
+  },
+  {
+   "path": "\\\\?\\UNC\\host\\s",
+   "win32": true,
+   "linux": false
+  },
+  {
+   "path": "\\\\.\\pipe\\x",
+   "win32": true,
+   "linux": false
+  },
+  {
+   "path": "relative\\..\\x",
+   "win32": false,
+   "linux": false
+  }
+ ],
+ "restrict": [
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "C:\\k",
+    "legacyAlgorithms": true
+   },
+   "allow": true,
+   "platform": "win32",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "C:\\k",
+    "legacyAlgorithms": true
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "C:\\k",
+    "legacyAlgorithms": true
+   },
+   "allow": true,
+   "platform": "linux",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "C:\\k",
+    "legacyAlgorithms": true
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "C:\\k",
+    "legacyAlgorithms": true
+   },
+   "allow": false,
+   "platform": "win32",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "ask",
+    "keyPath": "",
+    "legacyAlgorithms": false
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "C:\\k",
+    "legacyAlgorithms": true
+   },
+   "allow": false,
+   "platform": "linux",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "ask",
+    "keyPath": "",
+    "legacyAlgorithms": false
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "\\\\nas.example.test\\k"
+   },
+   "allow": true,
+   "platform": "win32",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "ask",
+    "keyPath": ""
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "\\\\nas.example.test\\k"
+   },
+   "allow": true,
+   "platform": "linux",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "\\\\nas.example.test\\k"
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "\\\\nas.example.test\\k"
+   },
+   "allow": false,
+   "platform": "win32",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "ask",
+    "keyPath": "",
+    "legacyAlgorithms": false
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "key",
+    "keyPath": "\\\\nas.example.test\\k"
+   },
+   "allow": false,
+   "platform": "linux",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "ask",
+    "keyPath": "",
+    "legacyAlgorithms": false
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "//nas/k"
+   },
+   "allow": true,
+   "platform": "win32",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": ""
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "//nas/k"
+   },
+   "allow": true,
+   "platform": "linux",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "//nas/k"
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "//nas/k"
+   },
+   "allow": false,
+   "platform": "win32",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "legacyAlgorithms": false
+   }
+  },
+  {
+   "item": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "//nas/k"
+   },
+   "allow": false,
+   "platform": "linux",
+   "out": {
+    "name": "Build box",
+    "host": "build.example.test",
+    "port": 22,
+    "username": "sam",
+    "auth": "password",
+    "keyPath": "",
+    "legacyAlgorithms": false
+   }
+  },
+  {
+   "item": {
+    "kind": "wsl",
+    "distro": "Debian"
+   },
+   "allow": true,
+   "platform": "win32",
+   "out": {
+    "kind": "wsl",
+    "distro": "Debian"
+   }
+  },
+  {
+   "item": {
+    "kind": "wsl",
+    "distro": "Debian"
+   },
+   "allow": true,
+   "platform": "linux",
+   "out": {
+    "kind": "wsl",
+    "distro": "Debian"
+   }
+  },
+  {
+   "item": {
+    "kind": "wsl",
+    "distro": "Debian"
+   },
+   "allow": false,
+   "platform": "win32",
+   "out": {
+    "kind": "wsl",
+    "distro": "Debian"
+   }
+  },
+  {
+   "item": {
+    "kind": "wsl",
+    "distro": "Debian"
+   },
+   "allow": false,
+   "platform": "linux",
+   "out": {
+    "kind": "wsl",
+    "distro": "Debian"
+   }
+  }
+ ]
+}

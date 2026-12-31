@@ -3,9 +3,12 @@
 //! What the program does without a window, so that it can be tested alone.
 
 pub mod files;
+pub mod exchange;
 pub mod flow;
 pub mod hostkeys;
+pub mod importers;
 pub mod js;
+pub mod paths;
 pub mod secrets;
 pub mod store;
 
