@@ -203,3 +203,65 @@ fn read_key(file: &Path) -> std::result::Result<Zeroizing<String>, String> {
     }
     Ok(text)
 }
+
+/* Network paths exist on Windows only, so this runs there. */
+#[cfg(windows)]
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct Nothing;
+    impl Secret for Nothing {
+        fn get(&self, _: &str) -> Option<Zeroizing<String>> {
+            None
+        }
+        fn set(&self, _: &str, _: &str) -> crate::Result<bool> {
+            Ok(false)
+        }
+        fn available(&self) -> bool {
+            false
+        }
+    }
+
+    #[derive(Default)]
+    struct Kept(Mutex<Vec<String>>);
+    impl NetworkKeys for Kept {
+        fn has(&self, file: &str) -> bool {
+            self.0.lock().unwrap().iter().any(|f| f == file)
+        }
+        fn add(&self, file: &str) {
+            self.0.lock().unwrap().push(file.into());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_key_file_on_another_computer_is_opened_only_when_allowed() {
+        let dir = std::env::temp_dir().join(format!("netkey-{}", crate::js::new_id()));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::new(Kept::default());
+        let file = "\\\\nas.example.test\\keys\\id";
+        let profile = |allow: bool| {
+            let asked = asked.clone();
+            Profile {
+                server: json!({ "name": "n", "host": "h.example.test", "port": 22, "keyPath": file }).as_object().unwrap().clone(),
+                prompt: Arc::new(move |kind, data| {
+                    asked.lock().unwrap().push((kind.to_string(), data["computer"].clone()));
+                    Box::pin(async move { Value::Bool(allow) })
+                }),
+                hostkeys: Arc::new(HostKeys::open(dir.join("known_hosts.json"), &(Arc::new(|_| {}) as crate::files::Notify)).unwrap()),
+                secrets: Arc::new(Nothing),
+                network_keys: kept.clone(),
+                ask_again: true,
+                home: dir.clone(),
+            }
+        };
+        let refused = profile(false).key("sam").await.err().unwrap();
+        assert!(refused.cancelled && kept.0.lock().unwrap().is_empty(), "{}", refused.message);
+        assert_eq!(asked.lock().unwrap()[0], ("network-key".to_string(), json!("nas.example.test")));
+        /* Allowed: remembered, and only then is the file looked for. */
+        let failed = profile(true).key("sam").await.err().unwrap();
+        assert!(failed.message.starts_with("Cannot read key file"), "{}", failed.message);
+        assert_eq!(*kept.0.lock().unwrap(), [file]);
+    }
+}
