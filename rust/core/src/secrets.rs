@@ -155,8 +155,11 @@ pub mod platform {
     use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
     use zeroize::{Zeroize, Zeroizing};
 
-    /// Keeps other programs from reading a value by accident; not a secret.
-    const ENTROPY: &[u8] = b"io.github.fanferly.dermaga.next/secrets/v2";
+    /// Keeps other programs from reading a value by accident, and binds it to its server and
+    /// kind; not a secret.
+    fn entropy(aad: &str) -> Vec<u8> {
+        format!("io.github.fanferly.dermaga.next/secrets/v2/{aad}").into_bytes()
+    }
 
     fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
         CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() }
@@ -205,11 +208,11 @@ pub mod platform {
         fn available(&self) -> bool {
             true
         }
-        fn encrypt(&self, _aad: &str, plain: &[u8]) -> Result<Vec<u8>> {
-            run(plain, Some(ENTROPY), true).map(|d| d.to_vec()).ok_or_else(|| "Windows could not encrypt the value".into())
+        fn encrypt(&self, aad: &str, plain: &[u8]) -> Result<Vec<u8>> {
+            run(plain, Some(&entropy(aad)), true).map(|d| d.to_vec()).ok_or_else(|| "Windows could not encrypt the value".into())
         }
-        fn decrypt(&self, _aad: &str, data: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-            run(data, Some(ENTROPY), false)
+        fn decrypt(&self, aad: &str, data: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+            run(data, Some(&entropy(aad)), false)
         }
     }
 }
@@ -341,6 +344,7 @@ mod tests {
         let sealed = cipher.encrypt("x", b"invented-secret").unwrap();
         assert!(!sealed.windows(8).any(|w| w == b"invented"));
         assert_eq!(cipher.decrypt("x", &sealed).unwrap().as_slice(), b"invented-secret");
+        assert!(cipher.decrypt("y", &sealed).is_none(), "opened for another server");
         assert!(platform::unprotect_plain(&sealed).is_none(), "opened without the entropy");
     }
 }

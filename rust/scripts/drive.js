@@ -50,7 +50,11 @@ async function startWindows(application) {
   const until = async (script, what, timeout = 30000) => {
     const end = Date.now() + timeout;
     for (;;) {
-      const value = await run(script);
+      /* The page may still be replacing the empty one of the start. */
+      const value = await run(script).catch((e) => {
+        if (/context was destroyed|navigation/i.test(e.message)) return null;
+        throw e;
+      });
       if (value) return value;
       if (Date.now() > end) throw new Error(`Timed out: ${what}`);
       await sleep(50);

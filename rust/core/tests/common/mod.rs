@@ -74,13 +74,19 @@ impl Sshd {
         let user = format!("dn{}", &id[id.len().saturating_sub(10)..]);
         let password = format!("Pw-{id}-test");
         let home = dir.join("home");
+        /* Only the usual shell files: what else a machine puts into new homes is not part of a test. */
+        let skeleton = dir.join("skeleton");
+        std::fs::create_dir(&skeleton).unwrap();
+        for name in [".bashrc", ".profile", ".bash_logout"] {
+            let _ = std::fs::copy(Path::new("/etc/skel").join(name), skeleton.join(name));
+        }
         static USERS: Mutex<()> = Mutex::new(());
         {
             let _one_at_a_time = USERS.lock().unwrap_or_else(|e| e.into_inner());
             /* useradd refuses while another one holds the lock. */
             let made = (0..50).any(|_| {
                 let ok = Command::new("useradd")
-                    .args(["-m", "-d", home.to_str().unwrap(), "-s", "/bin/bash", &user])
+                    .args(["-m", "-k", skeleton.to_str().unwrap(), "-d", home.to_str().unwrap(), "-s", "/bin/bash", &user])
                     .status()
                     .unwrap()
                     .success();
