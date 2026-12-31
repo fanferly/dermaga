@@ -4,7 +4,7 @@
   "mainBinaryName": "dermaga-next",
   "identifier": "io.github.fanferly.dermaga.next",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../ui-dist"
   },
   "app": {
     "withGlobalTauri": true,
@@ -27,8 +27,9 @@
     "license": "GPL-3.0-or-later",
     "resources": {
       "../../LICENSE": "LICENSE",
-      "../ui/vendor/xterm.LICENSE.txt": "licenses/xterm.txt",
-      "../ui/vendor/addon-fit.LICENSE.txt": "licenses/addon-fit.txt"
+      "../ui-dist/licenses/xterm.txt": "licenses/xterm.txt",
+      "../ui-dist/licenses/addon-fit.txt": "licenses/addon-fit.txt",
+      "../ui-dist/licenses/addon-search.txt": "licenses/addon-search.txt"
     },
     "windows": {
       "nsis": {

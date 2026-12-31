@@ -117,6 +117,9 @@ const Activity = (() => {
   }
 
   function init() {
+    /* Kinds of work the program cannot do yet have no tab. */
+    for (const name of [...TABS]) if (!App.has({ transfers: 'transfers', editing: 'editing' }[name])) TABS.splice(TABS.indexOf(name), 1);
+    if (!TABS.includes(at)) at = TABS[0];
     for (const name of TABS) {
       $(`#strip-${name}`).addEventListener('click', () => toggle(name));
       $(`#activity-${name}`).addEventListener('click', () => show(name));

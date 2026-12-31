@@ -616,10 +616,27 @@ const Sidebar = (() => {
     return el('span', { class: 'details' }, out);
   }
 
+  /* The connections of the other version of this program on the same computer, read only. */
+  function dermagaPasswords({ passwords, readable }) {
+    const box = el('input', { type: 'checkbox', checked: passwords, disabled: !passwords });
+    const hint = passwords ? 'Saved passwords and passphrases are read from Dermaga in this Windows account and saved again here.'
+      : !readable ? 'Passwords are not carried over on this system. Each connection asks for its password once.'
+        : 'Secure storage is not available on this computer, so passwords are not imported.';
+    return { box, nodes: [el('label', { class: 'check' }, box, el('span', { text: 'Passwords' })), el('p', { class: 'hint', text: hint })] };
+  }
+
+  /* Said once, at the first start with an empty list. */
+  async function offerImport() {
+    const yes = await confirmBox('Import from Dermaga?', [el('p', {
+      text: 'Dermaga is used on this computer. Its servers, groups and trusted keys can be copied here. Nothing in Dermaga is changed.',
+    })], 'Show what would be imported');
+    if (yes) await importFrom('dermaga');
+  }
+
   async function importFrom(source) {
     let preview;
     try {
-      preview = await ({ putty: api.importPutty, mtputty: api.importMtputty, file: api.importFile, wsl: api.importWsl })[source]();
+      preview = await ({ putty: api.importPutty, mtputty: api.importMtputty, file: api.importFile, wsl: api.importWsl, dermaga: api.importDermaga })[source]();
     } catch (e) { return toast(e.message); }
     if (!preview) return undefined;
     await App.secretsReady;
@@ -627,7 +644,8 @@ const Sidebar = (() => {
     const boxes = preview.items.map((item) => el('input', { type: 'checkbox', checked: !item.duplicate }));
     const count = el('span', { class: 'hint' });
     const askPassword = !!preview.hasSecrets && App.info.secretsAvailable;
-    const note = !preview.hasSecrets ? (source === 'wsl' ? 'WSL connections need no password.' : source === 'file' ? 'This file has no passwords.' : 'Passwords are not imported.')
+    const from = preview.fromDermaga ? dermagaPasswords(preview.fromDermaga) : null;
+    const note = from ? 'Dermaga itself is not changed.' : !preview.hasSecrets ? (source === 'wsl' ? 'WSL connections need no password.' : source === 'file' ? 'This file has no passwords.' : 'Passwords are not imported.')
       : askPassword ? 'This file contains passwords.' : 'This file contains passwords, but secure storage is not available, so they are not imported.';
     const sync = () => { count.textContent = `${boxes.filter((b) => b.checked).length} of ${boxes.length} selected. Skipped: ${preview.skipped}. ${note}`; };
     const all = (value) => { for (const b of boxes) b.checked = value; sync(); };
@@ -638,7 +656,7 @@ const Sidebar = (() => {
       el('span', { class: 'tag', text: item.duplicate ? 'Already saved' : '' }),
       importDetails(item))));
     /* Only a suggestion for this window; the main process applies the choice. */
-    const hasKeys = preview.items.some((item) => (item.keyPath && !item.networkKey) || item.legacyAlgorithms);
+    const hasKeys = !from && preview.items.some((item) => (item.keyPath && !item.networkKey) || item.legacyAlgorithms);
     const includeKeys = el('input', { type: 'checkbox', checked: hasKeys && preview.source === 'PuTTY' });
     sync();
     const filePassword = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });
@@ -651,7 +669,8 @@ const Sidebar = (() => {
         el('button', { type: 'button', text: 'Select none', onclick: () => all(false) }), count), list,
       hasKeys ? el('label', { class: 'check' }, includeKeys, el('span', { text: 'Also import key files and legacy settings' })) : null,
       hasKeys ? el('p', { class: 'hint', text: 'Without this, servers that sign in with a key file will ask for a password instead.' }) : null,
-      askPassword ? el('label', {}, el('span', { text: 'File password' }), secretField(filePassword)) : null],
+      askPassword ? el('label', {}, el('span', { text: 'File password' }), secretField(filePassword)) : null,
+      from ? from.nodes : null].flat(),
       buttons: [{ label: 'Cancel', value: false },
         askPassword ? { label: 'Import without passwords', value: 'plain' } : null,
         { label: 'Import', value: true, primary: true }].filter(Boolean),
@@ -660,13 +679,22 @@ const Sidebar = (() => {
         const withPasswords = askPassword && value === true;
         if (withPasswords && !filePassword.value) return 'Enter the file password, or choose Import without passwords.';
         const indexes = boxes.map((b, n) => (b.checked ? n : -1)).filter((n) => n >= 0);
-        result = await api.importApply(preview.token, indexes, withPasswords ? filePassword.value : null, includeKeys.checked);
+        result = from ? await api.importApply(preview.token, indexes, from.box.checked ? '' : null, true)
+          : await api.importApply(preview.token, indexes, withPasswords ? filePassword.value : null, includeKeys.checked);
         return null;
       },
     }).promise;
     if (!result) return undefined;
     const n = result.servers;
     toast(`Imported ${n} server${n === 1 ? '' : 's'}${result.passwords ? `, ${result.passwords} with a saved password` : ''}.`, 'info');
+    if (result.existing) toast(`${result.existing} already here and left as ${result.existing === 1 ? 'it is' : 'they are'}.`, 'info');
+    if (result.unreadable) toast(`${result.unreadable} saved password${result.unreadable === 1 ? '' : 's'} could not be read. The server${result.unreadable === 1 ? ' asks' : 's ask'} for it when you connect.`);
+    if (result.differing?.length) toast(`Dermaga has another key for ${result.differing.join(', ')}. The key trusted here stays.`);
+    if (from) {
+      /* The look comes over with the first import. */
+      App.settings = await api.setSettings({});
+      App.relayout();
+    }
     return reload();
   }
 
@@ -804,6 +832,7 @@ const Sidebar = (() => {
       App.info.platform === 'win32' ? { label: 'From PuTTY', run: () => importFrom('putty') } : false,
       { label: 'From MTPuTTY file…', run: () => importFrom('mtputty') },
       { label: 'Dermaga file…', run: () => importFrom('file') },
+      App.info.oldDermaga ? { label: 'From Dermaga on this computer', run: () => importFrom('dermaga') } : false,
       App.info.wsl ? { label: 'WSL distributions', run: () => importFrom('wsl') } : false,
       null,
       { label: 'Export connections…', run: () => guard(exportConnections()) },
@@ -842,7 +871,7 @@ const Sidebar = (() => {
   };
 
   return {
-    init, reload, render, edit, newGroup, importMenu, markConnected, groupOf,
+    init, reload, render, edit, newGroup, importMenu, offerImport, markConnected, groupOf,
     server: (id) => server(id),
     count: () => data.servers.length,
     name: (id) => server(id)?.name,

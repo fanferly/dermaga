@@ -5,20 +5,8 @@
     "main"
   ],
   "permissions": [
-    "allow-init",
-    "allow-pick-key",
-    "allow-ssh-open",
-    "allow-local-open",
-    "allow-term-write",
-    "allow-term-resize",
-    "allow-term-ack",
-    "allow-term-close",
-    "allow-answer",
-    "allow-fs-list",
-    "allow-download",
-    "allow-upload",
-    "allow-transfer-cancel",
-    "allow-usable",
-    "allow-report"
+    "allow-subscribe",
+    "allow-ipc",
+    "allow-ipc-send"
   ]
 }

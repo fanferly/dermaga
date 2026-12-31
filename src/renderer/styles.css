@@ -33,6 +33,9 @@ textarea { resize: vertical; }
 :focus-visible { outline: 2px solid var(--spark); outline-offset: -1px; }
 
 #app { flex: 1; min-height: 160px; display: grid; grid-template-columns: var(--sidebar) 4px minmax(0, 1fr) 4px var(--panel); grid-template-rows: minmax(0, 1fr); }
+/* What a version that cannot do something yet leaves out (App.info.missing). */
+.no-transfers :is([data-act=upload], [data-act=download], #strip-transfers, #activity-transfers), .no-editing #activity-editing,
+.no-fileOps [data-act=mkdir], .no-localPanel [data-act=local] { display: none !important; }
 #app.no-panel { grid-template-columns: var(--sidebar) 4px minmax(0, 1fr); }
 #app.no-panel > #panel, #app.no-panel > .splitter[data-side=right] { display: none; }
 #app:not(.local):not(.localtab) > #localpanel, #app:not(.local) > #gutter, #app:not(.local) > #hsplit { display: none; }

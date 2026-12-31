@@ -3,6 +3,9 @@
 'use strict';
 const App = { info: null, settings: null, secretsReady: null };
 
+/* A version of the program that cannot do something yet names it in info.missing. */
+App.has = (feature) => !App.info?.missing?.includes(feature);
+
 App.save = async (patch) => {
   Object.assign(App.settings, patch);
   App.settings = await api.setSettings(patch);
@@ -29,8 +32,10 @@ App.save = async (patch) => {
   /* A local terminal has This PC where a server tab has the server panel. */
   App.localTab = () => !!Tabs.current()?.shell;
   /* This PC beside the server, below the terminal. */
-  App.localMode = () => !!(App.settings.panelOpen && App.settings.localOpen) && !App.localTab();
-  App.showsLocal = () => App.localMode() || (App.localTab() && !!App.settings.panelOpen);
+  App.localMode = () => App.has('localPanel') && !!(App.settings.panelOpen && App.settings.localOpen) && !App.localTab();
+  App.showsLocal = () => App.localMode() || (App.has('localPanel') && App.localTab() && !!App.settings.panelOpen);
+  /* Without This PC a local terminal has no panel beside it. */
+  const noSide = () => App.localTab() && !App.has('localPanel');
   App.relayout = () => applyLayout();
   App.status = () => Activity.status();
   /* Shows a folder of the server of the tab in front. */
@@ -47,7 +52,7 @@ App.save = async (patch) => {
     const box = $('#app');
     box.classList.toggle('side-collapsed', !!s.sidebarCollapsed);
     /* A split with a server tab keeps the server's arrangement while its local side has the focus. */
-    const full = App.localTab() && Tabs.mixedSplit() && !!(s.panelOpen && s.localOpen);
+    const full = App.has('localPanel') && App.localTab() && Tabs.mixedSplit() && !!(s.panelOpen && s.localOpen);
     const local = App.localMode() || full;
     const narrow = local && innerWidth < NARROW;
     box.classList.toggle('local', local);
@@ -80,8 +85,9 @@ App.save = async (patch) => {
     /* The terminal always keeps a usable width. */
     const max = Math.max(PANEL.min, innerWidth - sidebar - 360);
     root.setProperty('--panel', `${Math.min(s.panelWidth, max)}px`);
-    $('#app').classList.toggle('no-panel', !s.panelOpen);
-    $('#btn-panel').setAttribute('aria-pressed', String(s.panelOpen));
+    $('#app').classList.toggle('no-panel', !s.panelOpen || noSide());
+    $('#btn-panel').setAttribute('aria-pressed', String(s.panelOpen && !noSide()));
+    $('#btn-panel').disabled = noSide();
     const values = [['.splitter[data-side=left]', sidebar, SIDEBAR.rail, SIDEBAR.max], ['.splitter[data-side=right]', Math.min(s.panelWidth, max), PANEL.min, PANEL.max],
       ['#gutter', Math.round(s.localSplit * 100), SPLIT.min * 100, SPLIT.max * 100], ['#hsplit', height, 0, Math.max(0, room)]];
     for (const [selector, now, min, most] of values) {
@@ -128,6 +134,7 @@ App.save = async (patch) => {
   };
 
   async function togglePanel() {
+    if (noSide()) return;
     await App.save({ panelOpen: !App.settings.panelOpen });
     applyLayout();
     if (App.settings.panelOpen) { Files.ensureLoaded(); Local.show(Tabs.current()); }
@@ -476,6 +483,7 @@ App.save = async (patch) => {
     if (e.code === 'KeyL' && !e.shiftKey && !document.activeElement?.closest('.term-pane') && App.settings.panelOpen) {
       e.preventDefault();
       e.stopPropagation();
+      if (noSide()) return;
       if (App.localTab() || (App.localMode() && document.activeElement?.closest('#localpanel'))) Local.editPath();
       else Files.editPath();
       return;
@@ -637,6 +645,7 @@ App.save = async (patch) => {
     api.onUpdateProgress(Update.progress);
     App.info = await api.info();
     App.settings = App.info.settings;
+    for (const feature of App.info.missing || []) document.documentElement.classList.add(`no-${feature}`);
     for (const button of document.querySelectorAll('[data-icon]')) button.prepend(icon(button.dataset.icon));
     /* The count stands before its arrow. */
     $('#btn-tabs').append($('#btn-tabs .icon-svg'));
@@ -691,8 +700,9 @@ App.save = async (patch) => {
     await Sidebar.reload();
     api.startupUsable();
     App.secretsReady = api.secretsAvailable().then((available) => { App.info.secretsAvailable = available; }).catch((e) => toast(e.message));
-    Editing.init().catch((e) => toast(e.message));
+    if (App.has('editing')) Editing.init().catch((e) => toast(e.message));
     for (const message of App.info.notices) toast(message);
+    if (App.info.oldDermagaOffer) Sidebar.offerImport();
   }
 
   start().catch((e) => toast(e.message));

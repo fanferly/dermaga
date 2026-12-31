@@ -34,7 +34,8 @@ const Settings = (() => {
   }
 
   async function files(redraw) {
-    const info = await api.editors().catch(() => ({ available: [], paths: {}, default: 'auto', custom: '' }));
+    const none = { available: [], paths: {}, default: 'auto', custom: '' };
+    const info = App.has('editing') ? await api.editors().catch(() => none) : none;
     const current = info.default;
     const options = [['auto', 'Automatic'], ...info.available.map((id) => [id, EDITORS[id] || id])];
     if (current === 'custom') options.push(['custom', info.custom]);
@@ -44,11 +45,11 @@ const Settings = (() => {
     const where = current === 'auto' ? automatic : current === 'custom' ? info.path : info.paths?.[current] || 'Not found on this computer';
     const s = App.settings;
     return [heading('Files and editor'),
-      choose('Editor', options, current, async (v) => { await api.setDefaultEditor(v); redraw(); }, where),
+      App.has('editing') ? choose('Editor', options, current, async (v) => { await api.setDefaultEditor(v); redraw(); }, where) : '',
       check('Follow the terminal', !!s.followTerminal, async (on) => { await App.save({ followTerminal: on }); Files.followChanged(); Local.followChanged(); },
         'The file panel goes to the folder of the terminal'),
       check('Show hidden files', !!s.showHidden, async (on) => { await App.save({ showHidden: on, localShowHidden: on }); Files.arrange(); Local.arrange(); }),
-      check('Keep file dates when copying', s.keepDates !== false, (on) => App.save({ keepDates: on }))];
+      App.has('transfers') ? check('Keep file dates when copying', s.keepDates !== false, (on) => App.save({ keepDates: on })) : ''];
   }
 
   function transfers() {
@@ -156,7 +157,8 @@ const Settings = (() => {
   function show(section) {
     if (open) return;
     open = true;
-    if (SECTIONS.includes(section)) at = section;
+    const sections = SECTIONS.filter((name) => App.has({ Transfers: 'transfers', Updates: 'updates' }[name]));
+    if (sections.includes(section)) at = section;
     const pane = el('div', { class: 'settings-pane' });
     let turn = 0;
     const draw = async () => {
@@ -168,7 +170,7 @@ const Settings = (() => {
       pane.replaceChildren(...content);
       if (had) [...pane.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had)?.focus();
     };
-    const buttons = SECTIONS.map((name) => el('button', { type: 'button', text: name, 'aria-pressed': String(name === at) }));
+    const buttons = sections.map((name) => el('button', { type: 'button', text: name, 'aria-pressed': String(name === at) }));
     for (const button of buttons) {
       button.addEventListener('click', () => {
         at = button.textContent;
@@ -181,7 +183,7 @@ const Settings = (() => {
       title: 'Settings',
       body: [nav, pane],
       cls: 'settings',
-      focus: buttons[SECTIONS.indexOf(at)],
+      focus: buttons[sections.indexOf(at)],
       cancelValue: true,
       buttons: [{ label: 'Done', value: true, primary: true }],
     });

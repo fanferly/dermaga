@@ -181,7 +181,7 @@ const Files = (() => {
   /* ---------- editing, duplicate, move ---------- */
   const editing = new Set();
   async function edit(entry, choice) {
-    if (!tab || tab.status !== 'connected' || isDir(entry)) return;
+    if (!App.has('editing') || !tab || tab.status !== 'connected' || isDir(entry)) return;
     const t = tab;
     const dir = state(t).path;
     const key = `${t.id}:${join(dir, entry.name)}`;
@@ -295,6 +295,16 @@ const Files = (() => {
     return guard(api.downloadLocal(tab.id, tab.files.path, chosen, localDir));
   }
 
+  /* What each action needs from the program (App.info.missing). */
+  const NEEDS = {
+    upload: 'transfers', download: 'transfers', edit: 'editing', properties: 'properties',
+    mkdir: 'fileOps', rename: 'fileOps', delete: 'fileOps', chmod: 'fileOps', duplicate: 'fileOps', move: 'fileOps',
+  };
+  /* The entries of a menu that the program can do, without lines that would then stand alone. */
+  const offered = (entries) => entries.filter((e) => !e || App.has(e.need))
+    .reduce((out, e) => (e || out.at(-1) ? [...out, e] : out), [])
+    .filter((e, i, all) => e || i < all.length - 1);
+
   /* The "…" menu: what has no button of its own, and the buttons that did not fit. */
   async function moreMenu(button) {
     const t = tab;
@@ -304,23 +314,24 @@ const Files = (() => {
     const ready = tab?.status === 'connected' && !!tab.files?.loaded;
     const spill = Panel.overflow($('#panel .panel-tools'));
     const at = button.getBoundingClientRect();
-    popupMenu(at.left, at.bottom + 4, [
+    popupMenu(at.left, at.bottom + 4, offered([
       ...spill, ...(spill.length ? [null] : []),
       { label: 'Hidden files', checked: !!App.settings.showHidden, run: () => act('hidden') },
       { label: 'Bookmarks', disabled: !marks.length, submenu: marks },
       { label: 'Open in terminal', disabled: !ready, run: () => act('cd') },
       { label: 'Select all', key: 'Ctrl+A', disabled: !ready, run: () => { list.selectAll(); $('#filelist').focus(); } },
-      { label: 'Properties…', key: 'Alt+Enter', disabled: !propertyTarget(), run: () => act('properties') },
+      { label: 'Properties…', key: 'Alt+Enter', need: 'properties', disabled: !propertyTarget(), run: () => act('properties') },
       null,
-      { label: 'Upload files…', disabled: !ready, run: () => uploadItems()[0].run() },
-      { label: 'Upload folders…', disabled: !ready, run: () => uploadItems()[1].run() },
+      { label: 'Upload files…', need: 'transfers', disabled: !ready, run: () => uploadItems()[0].run() },
+      { label: 'Upload folders…', need: 'transfers', disabled: !ready, run: () => uploadItems()[1].run() },
       null,
       { label: 'Collapse files', key: 'Ctrl+Shift+E', run: () => act('collapse') },
-    ], { from: button });
+    ]), { from: button });
     $('#menu button')?.focus();
   }
 
   async function act(action, anchor) {
+    if (!App.has(NEEDS[action])) return undefined;
     if (action === 'more') return moreMenu(anchor);
     if (action === 'hidden') {
       await App.save({ showHidden: !App.settings.showHidden });
@@ -387,8 +398,8 @@ const Files = (() => {
     const id = tab.id;
     const dir = tab.files.path;
     return [
-      { label: 'Upload files…', run: () => guard(api.uploadDialog(id, dir, 'files')) },
-      { label: 'Upload folders…', run: () => guard(api.uploadDialog(id, dir, 'folder')) },
+      { label: 'Upload files…', need: 'transfers', run: () => guard(api.uploadDialog(id, dir, 'files')) },
+      { label: 'Upload folders…', need: 'transfers', run: () => guard(api.uploadDialog(id, dir, 'folder')) },
     ];
   };
 
@@ -396,33 +407,33 @@ const Files = (() => {
     if (tab?.status !== 'connected') return;
     const s = state(tab);
     const one = items.length === 1 && !isDir(items[0]);
-    popupMenu(x, y, items.length ? [
+    popupMenu(x, y, offered(items.length ? [
       { label: 'Open', disabled: items.length !== 1 || !isDir(items[0]), run: () => openEntry(items[0]) },
-      { label: 'Edit', key: 'F4', disabled: !one, run: () => edit(items[0], 'default') },
-      { label: 'Edit with ▸', disabled: !one, run: () => Editing.editWith(x, y, (choice) => edit(items[0], choice)) },
+      { need: 'editing', label: 'Edit', key: 'F4', disabled: !one, run: () => edit(items[0], 'default') },
+      { need: 'editing', label: 'Edit with ▸', disabled: !one, run: () => Editing.editWith(x, y, (choice) => edit(items[0], choice)) },
       null,
       ...(App.localMode() ? [{ label: 'Download to This PC', run: () => downloadTo(Local.currentPath()) }] : []),
-      { label: 'Download…', run: () => act('download') },
+      { need: 'transfers', label: 'Download…', run: () => act('download') },
       ...(App.localMode() ? uploadItems() : []),
-      { label: 'Duplicate…', key: 'Shift+F5', run: () => act('duplicate') },
-      { label: 'Move to…', key: 'Shift+F6', run: () => act('move') },
-      { label: 'Rename…', key: 'F2', disabled: items.length !== 1, run: () => act('rename') },
-      { label: 'Delete…', key: 'Del', danger: true, run: () => act('delete') },
-      { label: 'Permissions…', run: () => act('chmod') },
-      { label: 'Properties…', key: 'Alt+Enter', disabled: items.length !== 1, run: () => act('properties') },
+      { need: 'fileOps', label: 'Duplicate…', key: 'Shift+F5', run: () => act('duplicate') },
+      { need: 'fileOps', label: 'Move to…', key: 'Shift+F6', run: () => act('move') },
+      { need: 'fileOps', label: 'Rename…', key: 'F2', disabled: items.length !== 1, run: () => act('rename') },
+      { need: 'fileOps', label: 'Delete…', key: 'Del', danger: true, run: () => act('delete') },
+      { need: 'fileOps', label: 'Permissions…', run: () => act('chmod') },
+      { need: 'properties', label: 'Properties…', key: 'Alt+Enter', disabled: items.length !== 1, run: () => act('properties') },
       null,
       { label: 'Copy path', run: () => act('copy') },
       { label: 'Open in terminal', run: () => act('cd', 'menu') },
     ] : [
-      { label: 'New folder…', run: () => act('mkdir') },
+      { need: 'fileOps', label: 'New folder…', run: () => act('mkdir') },
       ...uploadItems(),
       { label: 'Refresh', key: 'F5', run: () => act('refresh') },
       null,
-      { label: 'Properties…', key: 'Alt+Enter', run: () => act('properties') },
+      { need: 'properties', label: 'Properties…', key: 'Alt+Enter', run: () => act('properties') },
       { label: 'Copy path', run: () => act('copy') },
       { label: 'Open in terminal', run: () => act('cd') },
-      { label: 'Set default editor…', run: Editing.defaultEditor },
-    ]);
+      { need: 'editing', label: 'Set default editor…', run: Editing.defaultEditor },
+    ]), undefined);
   }
 
   function key(e) {
@@ -463,7 +474,7 @@ const Files = (() => {
       open: openEntry,
       menu,
       key,
-      dragData: (items) => (tab?.status === 'connected' ? { side: 'remote', tabId: tab.id, dir: tab.files.path, names: items.map((e) => e.name) } : null),
+      dragData: (items) => (App.has('fileOps') && tab?.status === 'connected' ? { side: 'remote', tabId: tab.id, dir: tab.files.path, names: items.map((e) => e.name) } : null),
     });
     for (const b of document.querySelectorAll('#panel .panel-tools button')) b.addEventListener('click', () => {
       /* Beside This PC the other folder is already chosen. */
@@ -507,7 +518,7 @@ const Files = (() => {
       } else if (ready() && data?.side === 'remote') {
         const folder = data.tabId === tab.id && folderAt(e);
         if (folder) { effect = 'move'; folder.row.classList.add('drop'); }
-      } else if (ready()) {
+      } else if (ready() && App.has('transfers')) {
         effect = 'copy';
         panel.classList.add('dropping');
       }
@@ -525,7 +536,7 @@ const Files = (() => {
       const folder = data && folderAt(e);
       if (data?.side === 'local') uploadFrom(data.dir, data.names, folder?.path);
       else if (data?.side === 'remote') { if (folder && data.tabId === tab.id) moveDropped(tab, data.dir, data.names, folder.path); }
-      else if (isFileDrag(e)) guard(api.uploadDropped(tab.id, tab.files.path, [...e.dataTransfer.files]));
+      else if (isFileDrag(e) && App.has('transfers')) guard(api.uploadDropped(tab.id, tab.files.path, [...e.dataTransfer.files]));
     });
   }
 
