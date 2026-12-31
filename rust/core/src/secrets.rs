@@ -245,7 +245,15 @@ pub mod platform {
             }
             None => {
                 let secret = Zeroizing::new(crate::js::random::<32>().to_vec());
-                collection.create_item("Dermaga Next", attributes(), &secret, false, "application/octet-stream").ok()?;
+                collection
+                    .create_item(
+                        "Key for saved passwords (io.github.fanferly.dermaga.next)",
+                        attributes(),
+                        &secret,
+                        false,
+                        "application/octet-stream",
+                    )
+                    .ok()?;
                 secret
             }
         };
