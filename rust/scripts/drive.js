@@ -20,6 +20,8 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync, spawnSync } = require('child_process');
 const { start, sleep, ROWS } = require('./webdriver');
+const filesAndMore = require('./drive-files');
+const { pages, emptyPages, watchSplash } = require('./drive-pages');
 
 const [app, out] = process.argv.slice(2).map((p) => path.resolve(p));
 const windows = process.platform === 'win32';
@@ -81,7 +83,15 @@ async function startWindows(application) {
   };
   /* The page gets a new size, as when the window is resized. */
   const resize = (width, height) => page.setViewportSize({ width, height });
-  return { run, until, type, drag, resize, screenshot: (file) => page.screenshot({ path: file }), stop };
+  const press = (keys) => page.keyboard.press(keys.join('+'));
+  /* Files of this computer dragged onto a point of the page, as the engine gets them from Explorer. */
+  const dropFiles = async ({ x, y }, files) => {
+    const engine = await page.context().newCDPSession(page);
+    const data = { items: [], files, dragOperationsMask: 1 };
+    for (const kind of ['dragEnter', 'dragOver', 'drop']) await engine.send('Input.dispatchDragEvent', { type: kind, x, y, data });
+    await engine.detach();
+  };
+  return { run, until, type, press, drag, dropFiles, resize, pid: child.pid, screenshot: (file) => page.screenshot({ path: file }), stop };
 }
 
 /* Every file below a folder with what is in it. */
@@ -321,6 +331,8 @@ async function main() {
     }
     makeOldProfile(env.old, sshd);
     const before = snapshot(env.old);
+    const splash = windows ? watchSplash(path.join(out, '00-splash.png')) : null;
+    if (splash) await splash.ready;
     const started = Date.now();
     w = await env.start();
     let p = page(w);
@@ -332,6 +344,7 @@ async function main() {
     const first = await w.run('return window.dermaga.startupInfo();');
     fs.writeFileSync(path.join(out, 'start-first.txt'), first.text);
     console.log(first.text);
+    if (splash) console.log(`At the first start: ${await splash.end}`);
     await p.primary();
     await p.dialog('Import from Dermaga (this computer)');
     await shot(w, '02-import-preview');
@@ -445,6 +458,12 @@ async function main() {
     await closeTabs(w, p);
     await w.stop();
 
+    /* An editor that does nothing: the test writes the file itself, as a save would. */
+    const settingsFile = path.join(env.data, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    const editorPath = windows ? path.join(process.env.SystemRoot, 'System32', 'whoami.exe') : '/bin/true';
+    fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, editor: 'custom', editorPath }));
+
     /* Everything is still there, and the saved password still works. */
     w = await env.start();
     p = page(w);
@@ -460,6 +479,7 @@ async function main() {
       await p.terminal(...say('again'));
       assert.strictEqual(await w.run("return !!document.querySelector('dialog[open]')"), false, 'no question the second time');
       await shot(w, '16-reconnected');
+      await filesAndMore({ w, p, env, out, shot });
     }
     const second = await w.run('return window.dermaga.startupInfo();');
     fs.writeFileSync(path.join(out, 'start-second.txt'), second.text);
@@ -470,6 +490,9 @@ async function main() {
       await resizing(w, p, shellId);
       await closeTabs(w, p);
     }
+    await pages({ w, p, shot });
+    await closeTabs(w, p);
+    await emptyPages({ w, p, shot });
     await w.stop();
     w = null;
 

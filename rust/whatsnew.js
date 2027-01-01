@@ -3,10 +3,11 @@
 'use strict';
 /* What About shows under "What's new" in the Rust version. */
 const WHATS_NEW = [
-  'First stage of the Rust version: a much smaller program with the same window as Dermaga.',
-  'SSH connections and terminals on this computer, with tabs, split view and search.',
-  'Server list with groups, favorites, saved passwords, import and export.',
-  'Import from the Dermaga already on this computer, which is only read.',
-  'Server files can be browsed. Transfers, editing and file operations come later, as do WSL connections and updates.',
+  'Transfers with pause, resume and retry, both ways, by buttons, dragging between the panels or dropping from Explorer.',
+  'New folder, rename, delete, permissions, duplicate, move and Properties on the server.',
+  'The This PC panel, and editing server files in your own editor with the saved changes uploaded.',
+  'A welcome page, Alt+1 to Alt+9 for the tabs, and the Local button that stays on a narrow toolbar.',
+  'A small window with the logo while a slow first start has nothing else to show.',
+  'WSL connections and automatic updates come later.',
 ];
 if (typeof module !== 'undefined') module.exports = { WHATS_NEW };

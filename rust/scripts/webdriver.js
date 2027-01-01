@@ -40,6 +40,14 @@ async function start(application, env = process.env, port = 4444) {
   const type = (text) => call('POST', `${at}/actions`, {
     actions: [{ type: 'key', id: 'kb', actions: [...text.replace(/\n/g, '\uE007')].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }],
   });
+  /* A key with the ones held down before it: ['Alt', '1']. */
+  const NAMED = { Alt: '\uE00A', Control: '\uE009', Shift: '\uE008', Tab: '\uE004', Escape: '\uE00C' };
+  const press = (keys) => {
+    const values = keys.map((k) => NAMED[k] || k);
+    return call('POST', `${at}/actions`, {
+      actions: [{ type: 'key', id: 'kb', actions: [...values.map((value) => ({ type: 'keyDown', value })), ...values.reverse().map((value) => ({ type: 'keyUp', value }))] }],
+    });
+  };
   /* From one point of the window to another with the button held. */
   const drag = (from, to) => call('POST', `${at}/actions`, {
     actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
@@ -55,7 +63,7 @@ async function start(application, env = process.env, port = 4444) {
   const stop = async () => {
     try { await call('DELETE', at); } finally { driver.kill(); }
   };
-  return { run, until, type, drag, resize, screenshot, stop };
+  return { run, until, type, press, drag, resize, screenshot, stop };
 }
 
 /* Text of the terminal that is on screen. */
