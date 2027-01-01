@@ -145,7 +145,7 @@ module.exports = async (ctx) => {
     const tops = await page().evaluate(() => [...document.querySelector('#localpanel .panel-tools').children].filter((n) => n.getClientRects().length).map((n) => { const b = n.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
     assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `local toolbar wraps: ${tops}`);
     assert.deepStrictEqual(await page().locator('#localpanel .panel-tools button:visible').evaluateAll((list) => list.map((b) => b.getAttribute('aria-label'))),
-      ['Places', 'Up', 'Refresh', 'New folder', 'More', 'Upload']);
+      ['Places', 'Up', 'Refresh', 'New folder', 'More', 'Delete', 'Upload']);
     assert.strictEqual(await page().locator('[data-local=upload]').innerText(), 'Upload');
     const r = await rows();
     assert.ok(Math.abs(r.remote.left - r.local.right - 4) < 1, `gap between the panels: ${r.remote.left - r.local.right}`);

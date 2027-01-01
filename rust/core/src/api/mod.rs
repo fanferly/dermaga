@@ -35,6 +35,10 @@ fn missing() -> Vec<&'static str> {
     }
     all
 }
+/// What the page offers only where the program says it can.
+const CAN: [&str; 1] = ["changelog"];
+/// The one page the program opens in the browser; the webpage cannot name another.
+pub const CHANGELOG_URL: &str = "https://github.com/fanferly/dermaga/blob/rust/rust/CHANGELOG.md";
 pub const UNAVAILABLE: &str = "Not available in this version yet";
 const INVALID: &str = "Invalid argument";
 
@@ -73,6 +77,10 @@ pub trait Host: Send + Sync {
         true
     }
     fn notify(&self, _title: &str, _body: &str) {}
+    /// Opens a web page in the browser.
+    fn open_url(&self, _url: &str) -> Result<()> {
+        Err(UNAVAILABLE.to_string())
+    }
     /// `{rows: [[label, value]], text}`.
     fn startup_info(&self) -> Value;
     /// The server list is on screen.
@@ -238,6 +246,7 @@ impl App {
     pub async fn invoke(self: &Arc<Self>, channel: String, args: Vec<Value>) -> Result<Value> {
         let a = |i| arg(&args, i);
         match channel.as_str() {
+            "about:changelog" => self.cfg.host.open_url(CHANGELOG_URL).map(|()| Value::Null),
             "files:list" => self.list_files(a(0), a(1), a(2)).await,
             "session:open" => self.open_tab(a(0)),
             "session:open-local" => self.open_local_tab(a(0)),
@@ -305,6 +314,7 @@ impl App {
             "settings": store.settings(),
             "notices": *lock(&self.notices),
             "missing": missing(),
+            "can": CAN,
             "oldDermaga": old,
             "oldDermagaOffer": old && store.server_count() == 0 && self.first_offer(),
         })

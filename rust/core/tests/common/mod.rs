@@ -254,6 +254,10 @@ impl Host for TestHost {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::rename(path, bin.join(path.file_name().unwrap())).map_err(|e| e.to_string())
     }
+    fn open_url(&self, url: &str) -> Result<()> {
+        self.revealed.lock().unwrap().push(url.into());
+        Ok(())
+    }
     fn reveal(&self, path: &Path) -> Result<()> {
         self.revealed.lock().unwrap().push(path.to_path_buf());
         Ok(())

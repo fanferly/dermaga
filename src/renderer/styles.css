@@ -35,7 +35,7 @@ textarea { resize: vertical; }
 #app { flex: 1; min-height: 160px; display: grid; grid-template-columns: var(--sidebar) 4px minmax(0, 1fr) 4px var(--panel); grid-template-rows: minmax(0, 1fr); }
 /* What a version that cannot do something yet leaves out (App.info.missing). */
 .no-transfers :is([data-act=upload], [data-act=download], #strip-transfers, #activity-transfers), .no-editing #activity-editing,
-.no-fileOps [data-act=mkdir], .no-localPanel [data-act=local] { display: none !important; }
+.no-fileOps [data-act=mkdir], .no-fileOps [data-act=delete], .no-localPanel [data-act=local] { display: none !important; }
 #app.no-panel { grid-template-columns: var(--sidebar) 4px minmax(0, 1fr); }
 #app.no-panel > #panel, #app.no-panel > .splitter[data-side=right] { display: none; }
 #app:not(.local):not(.localtab) > #localpanel, #app:not(.local) > #gutter, #app:not(.local) > #hsplit { display: none; }
@@ -275,6 +275,11 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .panel-tools > * { flex: none; }
 .panel-tools button { font-size: 12px; }
 .panel-tools .over { display: none; }
+/* Delete stands apart, at the end. */
+.tool-sep { width: 1px; height: 18px; align-self: center; background: var(--line); }
+#panel .tool-sep { margin-left: auto; }
+.tool-sep:has(+ .over) { display: none; }
+button.link { background: none; border: 0; padding: 0; color: var(--spark); text-decoration: underline; cursor: pointer; }
 .panel-tools.tight .tool-label { display: none; }
 .panel-tools.tight button.tool.labelled { width: 28px; padding: 0; }
 .pathrow { display: flex; flex: none; align-items: center; height: 30px; margin: 0 8px 6px; background: var(--night); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; font-size: 12px; }

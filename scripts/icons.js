@@ -12,7 +12,7 @@ const USED = [
   'a-arrow-down', 'a-arrow-up', 'arrow-down', 'arrow-down-up', 'arrow-left', 'arrow-right', 'arrow-up', 'bell', 'bookmark', 'check',
   'chevron-down', 'chevron-right', 'chevron-up', 'columns-2', 'download', 'ellipsis', 'eye', 'file', 'file-symlink', 'folder',
   'folder-plus', 'folder-symlink', 'house', 'locate-fixed', 'panel-left-close', 'panel-left-open', 'panel-right', 'panel-right-close', 'pause', 'pencil',
-  'play', 'plus', 'refresh-cw', 'search', 'server', 'settings', 'square-split-horizontal', 'square-split-vertical', 'square-terminal', 'triangle-alert',
+  'play', 'plus', 'refresh-cw', 'search', 'server', 'settings', 'square-split-horizontal', 'square-split-vertical', 'square-terminal', 'trash-2', 'triangle-alert',
   'upload', 'x',
 ];
 const SHAPES = ['path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect'];

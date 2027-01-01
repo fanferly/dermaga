@@ -92,6 +92,10 @@ impl Host for Window {
         shell::reveal(path)
     }
 
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        shell::open_url(url)
+    }
+
     fn desktop_dir(&self) -> PathBuf {
         self.window.path().desktop_dir().unwrap_or_default()
     }

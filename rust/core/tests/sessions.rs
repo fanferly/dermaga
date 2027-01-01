@@ -490,3 +490,14 @@ async fn file_panel_lists_and_keeps_bookmarks() {
     h.ok("session:close", json!([second])).await;
     assert_eq!(h.call("files:list", json!([second, null])).await.unwrap_err(), "This tab is closed");
 }
+
+#[tokio::test]
+async fn the_one_web_page_the_program_opens() {
+    let data = std::env::temp_dir().join(format!("dnext-web-{}", std::process::id()));
+    let h = Harness::new(data.clone());
+    /* Whatever the webpage passes, the address is the program's own. */
+    h.ok("about:changelog", json!(["https://example.test/"])).await;
+    assert_eq!(*h.host.revealed.lock().unwrap(), [std::path::PathBuf::from(dermaga_next_core::api::CHANGELOG_URL)]);
+    assert_eq!(h.ok("app:info", json!([])).await["can"], json!(["changelog"]));
+    std::fs::remove_dir_all(data).unwrap();
+}

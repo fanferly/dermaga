@@ -133,7 +133,8 @@ const Settings = (() => {
     title: `What's new in ${BRAND.name} ${App.info.version}`,
     wide: true,
     cancelValue: true,
-    body: [el('ul', { class: 'whats-new' }, WHATS_NEW.map((text) => el('li', { text })))],
+    body: [el('ul', { class: 'whats-new' }, WHATS_NEW.map((text) => el('li', { text }))),
+      App.can('changelog') ? el('button', { type: 'button', class: 'link', text: 'Full details on GitHub', onclick: () => guard(api.openChangelog()) }) : null],
     buttons: [{ label: 'Close', value: true, primary: true }],
   });
 

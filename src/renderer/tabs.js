@@ -131,6 +131,20 @@ const Tabs = (() => {
       return { text, number: count.get(text) > 1 ? seen.get(text) : 0 };
     });
   }
+  /* A cursor with nothing going on stands still, so that an idle window draws nothing. */
+  const STILL_AFTER = 15000;
+  function stir(tab) {
+    tab.stirred = Date.now();
+    if (!tab.term.options.cursorBlink) tab.term.options.cursorBlink = true;
+    tab.still ||= setTimeout(() => settle(tab), STILL_AFTER);
+  }
+  /* One timer a terminal, set again only when it runs out, not at every key. */
+  function settle(tab) {
+    const left = tab.stirred + STILL_AFTER - Date.now();
+    tab.still = left > 0 ? setTimeout(() => settle(tab), left) : 0;
+    if (!tab.still) tab.term.options.cursorBlink = false;
+  }
+
   /* The server hears about a new size at once, then at most this often while a bar is dragged. */
   const RESIZE_EVERY = 120;
   function throttled(wait, send) {
@@ -193,8 +207,11 @@ const Tabs = (() => {
     tabs.set(tabId, tab);
     order.push(tabId);
     term.open(host);
+    term.textarea.addEventListener('focus', () => stir(tab));
+    stir(tab);
 
     term.onData((d) => {
+      stir(tab);
       api.input(tabId, d);
       if (!d.includes('\r')) return;
       (tab.shell ? Local : Files).terminalEnter(tab);
@@ -768,6 +785,7 @@ const Tabs = (() => {
     const tab = tabs.get(id);
     if (!tab) return;
     notice(tab, 'output');
+    stir(tab);
     const done = () => api.ack(id, bytes.length);
     if (tab.repaintUntil > Date.now()) writeAligned(tab.term, bytes, done);
     else tab.term.write(bytes, done);
@@ -816,6 +834,7 @@ const Tabs = (() => {
     order.splice(index, 1);
     tabs.delete(id);
     clearTimeout(tab.folderTimer);
+    clearTimeout(tab.still);
     tab.term.dispose();
     tab.pane.remove();
     tab.node.remove();

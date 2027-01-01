@@ -79,7 +79,7 @@ module.exports = async (ctx) => {
   });
 
   await step('toolbar: one row; Upload and Download say where they send', async () => {
-    assert.deepStrictEqual(await names('#panel .panel-tools button:visible'), ['Download', 'Up', 'Home', 'Refresh', 'New folder', 'Follow', 'Local', 'More']);
+    assert.deepStrictEqual(await names('#panel .panel-tools button:visible'), ['Download', 'Up', 'Home', 'Refresh', 'New folder', 'Follow', 'Local', 'More', 'Delete']);
     await localRow('server.js').click();
     await remoteRow('server.js').click();
     assert.strictEqual(await page().getAttribute('[data-local=upload]', 'title'), `Upload to ${remote}`);
@@ -530,5 +530,56 @@ module.exports = async (ctx) => {
     assert.ok(sorted < 3000 && scrolled < 2000, `${sorted} ${scrolled}`);
     await page().click('#columns .col[data-col=name] button');
     await goto('#path', remote);
+  });
+
+  await step('Delete has a button on both panels: only with a selection, the same question, in "…" when narrow', async () => {
+    const button = (panel) => page().locator(panel === '#panel' ? '#panel [data-act=delete]' : '#localpanel [data-local=delete]');
+    put(remote, 'gone.txt');
+    server.own(remote);
+    put(pc, 'gone-here.txt');
+    await size(1600, 900);
+    if (!(await page().locator('#localpanel').isVisible())) await page().click('[data-act=local]');
+    await page().click('#panel [data-act=refresh]');
+    await goto('#local-path', pc);
+    for (const [panel, row, question] of [['#panel', remoteRow('gone.txt'), /Delete 1 item from the server\?/], ['#localpanel', localRow('gone-here.txt'), /Move 1 item to the Trash\?/]]) {
+      await row.waitFor();
+      assert.ok(await button(panel).isDisabled(), `${panel}: nothing chosen`);
+      await row.click();
+      assert.ok(await button(panel).isEnabled());
+      const box = await button(panel).boundingBox();
+      const last = await page().locator(`${panel} .panel-tools > button:not(.labelled):visible`).last().boundingBox();
+      assert.strictEqual(last.x, box.x, `${panel}: at the end`);
+      await button(panel).click();
+      assert.match(await page().locator('dialog[open]').innerText(), question);
+      await page().keyboard.press('Escape');
+      await row.waitFor();
+    }
+    assert.match(await button('#panel').getAttribute('title'), /^Delete \(Del\)$/);
+    assert.match(await button('#localpanel').getAttribute('title'), /^Move to Trash \(Del\)$/);
+    await size(900, 560);
+    assert.ok(!(await button('#panel').isVisible()) || !(await button('#localpanel').isVisible()), 'one panel at a time here');
+    const shown = (await page().locator('#panel').isVisible()) ? '#panel' : '#localpanel';
+    await page().locator(`${shown} .file`).first().click();
+    if (!(await button(shown).isVisible())) {
+      await page().click(shown === '#panel' ? '#panel [data-act=more]' : '#localpanel [data-local=more]');
+      assert.ok(await page().getByRole('menuitem', { name: 'Delete', exact: true }).isEnabled());
+      await page().keyboard.press('Escape');
+    }
+    await size(1280, 800);
+    await shot('p9-delete-button');
+  });
+
+  await step('a cursor with nothing going on stops blinking after 15 s and blinks again at a key', async () => {
+    const blinks = () => page().evaluate(() => Tabs.current().term.options.cursorBlink);
+    await page().locator('.term-pane.active .xterm-screen').click();
+    await page().keyboard.type(' ');
+    assert.ok(await blinks());
+    await sleep(8000);
+    await page().keyboard.type(' ');
+    await sleep(9000);
+    assert.ok(await blinks(), 'still within 15 s of the last key');
+    await until(async () => !(await blinks()), 'the cursor stands still');
+    await page().keyboard.press('Backspace');
+    assert.ok(await blinks());
   });
 };

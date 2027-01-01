@@ -45,6 +45,19 @@ pub fn reveal(path: &Path) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
+pub fn open_url(url: &str) -> Result<()> {
+    use std::process::{Command, Stdio};
+    let env = dermaga_next_core::shells::environment(std::env::vars_os());
+    match Command::new("xdg-open").arg(url).env_clear().envs(env).stdin(Stdio::null()).stdout(Stdio::null()).spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+            Ok(())
+        }
+        Err(e) => Err(format!("Could not open the browser ({})", e.kind())),
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub fn notify(app_id: &str, title: &str, body: &str, clicked: Clicked) {
     let (app_id, title, body) = (app_id.to_string(), title.to_string(), body.to_string());
     std::thread::spawn(move || {
@@ -69,7 +82,7 @@ pub fn notify(app_id: &str, title: &str, body: &str, clicked: Clicked) {
 }
 
 #[cfg(windows)]
-pub use windows_shell::{reveal, trash};
+pub use windows_shell::{open_url, reveal, trash};
 
 #[cfg(windows)]
 mod windows_shell {
@@ -80,9 +93,10 @@ mod windows_shell {
     };
     use windows::Win32::UI::Shell::{
         FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, ILCreateFromPathW, ILFree, IShellItem,
-        SHCreateItemFromParsingName, SHOpenFolderAndSelectItems, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NO_UI,
-        TSF_DELETE_RECYCLE_IF_POSSIBLE,
+        SHCreateItemFromParsingName, SHOpenFolderAndSelectItems, ShellExecuteW, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO,
+        FOF_NO_UI, TSF_DELETE_RECYCLE_IF_POSSIBLE,
     };
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows_core::{implement, Error, Ref, HRESULT, HSTRING, PCWSTR};
 
     /* Each on a thread of its own, set up the way the shell wants it. */
@@ -204,6 +218,20 @@ mod windows_shell {
                 }
             }
             Ok(())
+        })
+    }
+
+    /// Hands a web address to the default browser.
+    pub fn open_url(url: &str) -> Result<()> {
+        let name = HSTRING::from(url);
+        in_shell(move || {
+            // SAFETY: both strings live until the call returns.
+            let done = unsafe { ShellExecuteW(None, windows_core::w!("open"), &name, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+            if done.0 as usize > 32 {
+                Ok(())
+            } else {
+                Err("Could not open the browser".into())
+            }
         })
     }
 

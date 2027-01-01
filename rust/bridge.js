@@ -69,6 +69,7 @@
     removeHostKey: call('hostkeys:remove'),
     networkKeys: call('netkeys:list'),
     removeNetworkKey: call('netkeys:remove'),
+    openChangelog: call('about:changelog'),
     checkForUpdate: call('update:check'),
     installUpdate: call('update:install'),
     skipUpdate: call('update:skip'),

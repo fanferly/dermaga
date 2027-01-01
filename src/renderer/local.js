@@ -205,6 +205,7 @@ const Local = (() => {
       b.disabled = act === 'refresh' || act === 'follow' || act === 'more' ? false : !s.loaded || (act === 'up' && !s.parent);
     }
     renderFollow();
+    $('[data-local=delete]').title = `Move to ${bin()} (Del)`;
     $('#local-drive').hidden = !windows();
     syncDrive();
     crumbs(s.loaded ? s.path : null);

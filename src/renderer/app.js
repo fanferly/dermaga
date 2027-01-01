@@ -5,6 +5,8 @@ const App = { info: null, settings: null, secretsReady: null };
 
 /* A version of the program that cannot do something yet names it in info.missing. */
 App.has = (feature) => !App.info?.missing?.includes(feature);
+/* What only some hosts can do is named in info.can. */
+App.can = (feature) => !!App.info?.can?.includes(feature);
 
 App.save = async (patch) => {
   Object.assign(App.settings, patch);
@@ -110,6 +112,9 @@ App.save = async (patch) => {
   };
   App.syncTransfer = () => {
     if (!listsReady) return;
+    /* Delete, like the key, needs something chosen. */
+    $('[data-act=delete]').disabled = !Files.ready() || !Files.selectedNames().length;
+    $('[data-local=delete]').disabled = !Local.selectedNames().length;
     const local = App.localMode();
     const download = $('[data-act=download]');
     const upload = $('[data-local=upload]');
