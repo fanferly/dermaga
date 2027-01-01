@@ -84,14 +84,15 @@ async function startWindows(application) {
   /* The page gets a new size, as when the window is resized. */
   const resize = (width, height) => page.setViewportSize({ width, height });
   const press = (keys) => page.keyboard.press(keys.join('+'));
-  /* Files of this computer dragged onto a point of the page, as the engine gets them from Explorer. */
-  const dropFiles = async ({ x, y }, files) => {
+  /* Real files of this computer in a file input, as if chosen in its dialog. */
+  const chooseFiles = async (selector, files) => {
     const engine = await page.context().newCDPSession(page);
-    const data = { items: [], files, dragOperationsMask: 1 };
-    for (const kind of ['dragEnter', 'dragOver', 'drop']) await engine.send('Input.dispatchDragEvent', { type: kind, x, y, data });
+    const { root } = await engine.send('DOM.getDocument');
+    const { nodeId } = await engine.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    await engine.send('DOM.setFileInputFiles', { nodeId, files });
     await engine.detach();
   };
-  return { run, until, type, press, drag, dropFiles, resize, pid: child.pid, screenshot: (file) => page.screenshot({ path: file }), stop };
+  return { run, until, type, press, drag, chooseFiles, resize, pid: child.pid, screenshot: (file) => page.screenshot({ path: file }), stop };
 }
 
 /* Every file below a folder with what is in it. */
