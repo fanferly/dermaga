@@ -125,9 +125,10 @@
       drops.set(id, { resolve, reject });
       try {
         webview.postMessageWithAdditionalObjects({ dermagaDrop: { id, tabId, dir: remoteDir } }, Array.from(files));
-      } catch (e) {
+      } catch {
+        /* WebView2 refuses a file the page made itself before anything is sent. */
         drops.delete(id);
-        reject(e);
+        reject(new Error('Only files and folders from this computer can be dropped here.'));
       }
     }),
     download: call('transfer:download'),
