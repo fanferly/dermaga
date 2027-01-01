@@ -53,9 +53,14 @@ fn read(args: &ICoreWebView2WebMessageReceivedEventArgs) -> windows_core::Result
 pub fn listen(window: &WebviewWindow, app: Arc<App>) -> tauri::Result<()> {
     window.with_webview(move |webview| {
         let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-            if let Some(Ok(Some((request, paths)))) = args.as_ref().map(read) {
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move { app.dropped(request, paths).await });
+            match args.as_ref().map(read) {
+                Some(Ok(Some((request, paths)))) => {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move { app.dropped(request, paths).await });
+                }
+                /* Only what Windows said went wrong: no path and nothing of the message. */
+                Some(Err(e)) => eprintln!("A drop could not be read: {e}"),
+                _ => {}
             }
             Ok(())
         }));

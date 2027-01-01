@@ -99,8 +99,16 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
   /* Files dragged in from outside, as Explorer does it. */
   if (windows) {
     const box = await w.run("const b = document.querySelector('#filelist').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.bottom - 10) };");
+    /* What the page saw of it, for the log. */
+    await w.run(`window.__drop = [];
+      for (const type of ['dragenter', 'drop']) document.addEventListener(type, (e) => window.__drop.push([type, e.target.id || e.target.className, [...e.dataTransfer.types].join(), e.dataTransfer.files.length]), true);
+      window.chrome.webview.addEventListener('message', (e) => window.__drop.push(['answer', JSON.stringify(e.data)]));
+      window.addEventListener('unhandledrejection', (e) => window.__drop.push(['rejected', String(e.reason?.message || e.reason)]));`);
     await w.dropFiles(box, [path.join(here, 'dropped.txt')]);
-    await done('dropped.txt');
+    await w.until("return Object.values(window.__jobs).some((j) => j.name === 'dropped.txt' && j.state === 'done')", 'dropped.txt transferred', 30000).catch(async (e) => {
+      console.log(JSON.stringify(await w.run("return [window.__drop, [...document.querySelectorAll('.toast')].map((n) => n.textContent), document.querySelector('#strip-messages').textContent];")));
+      throw e;
+    });
     await waitFor(() => remote.read('dropped.txt')?.toString() === 'dragged in from outside\n', 'the dropped file');
     console.log('A drop of a file of this computer was uploaded.');
     assert.match(await call('() => window.dermaga.uploadDropped(Tabs.current().id, "/", [new File(["x"], "made-by-page")]).then(() => "uploaded", (e) => e.message)'), /Only files and folders from this computer/);
