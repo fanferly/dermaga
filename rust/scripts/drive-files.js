@@ -59,7 +59,11 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
   fs.writeFileSync(path.join(here, 'big.bin'), Buffer.alloc(size, 7));
 
   const row = (list, name) => `[...document.querySelectorAll('${list} .file')].find((r) => r.textContent.includes(${q(name)}))`;
-  const shows = (list, name) => w.until(`return !!(${row(list, name)})`, `${name} in ${list}`);
+  /* Only the rows in sight exist, and a low window shows few: looked for page by page. */
+  const shows = (list, name) => w.until(`if (${row(list, name)}) return true;
+    const l = document.querySelector(${q(list)});
+    l.scrollTop = l.scrollTop + l.clientHeight >= l.scrollHeight - 1 ? 0 : l.scrollTop + l.clientHeight;
+    return false;`, `${name} in ${list}`);
   const tabId = await w.run('return Tabs.current().id;');
   const call = (code, ...args) => w.run(`return (${code}).apply(null, arguments);`, ...args);
   await w.run('window.__jobs = {}; window.dermaga.onTransfers((tab, list) => { for (const j of list) window.__jobs[j.id] = j; });');
@@ -138,6 +142,8 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
       remote.slow(0);
       await waitFor(() => remote.read('big.bin')?.length === size, 'the big file');
       await shot(w, '23-transfers-done');
+      /* Closed again: docked, it takes most of a low file list. */
+      await p.click('#activity-close');
     } finally {
       remote.slow(0);
     }
