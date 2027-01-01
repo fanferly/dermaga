@@ -40,7 +40,7 @@
       <div id="tabbar">
         <div id="tabwrap"><div id="tabs" role="tablist" aria-label="Terminals"></div></div>
         <button id="btn-new" class="tool" data-icon="plus" aria-label="New terminal" aria-haspopup="menu" title="New terminal or server (Ctrl+Shift+T opens the last used terminal)"></button>
-        <button id="btn-tabs" class="tool labelled quiet" aria-haspopup="menu" title="All tabs (Ctrl+Shift+PageUp and PageDown move the current one)" data-icon="chevron-down" hidden><span class="tool-label"></span></button>
+        <button id="btn-tabs" class="tool labelled quiet" aria-haspopup="menu" title="All tabs (Alt+1 to Alt+9 switch; Ctrl+Shift+PageUp and PageDown move the current one)" data-icon="chevron-down" hidden><span class="tool-label"></span></button>
         <button id="btn-split" class="tool" aria-label="Split terminal" aria-haspopup="menu" title="Split terminal (Ctrl+Shift+D; Ctrl+Shift+O moves between the two)"></button>
         <div class="tab-tools">
           <button id="btn-smaller" class="tool" data-icon="a-arrow-down" aria-label="Smaller terminal text" title="Smaller terminal text"></button>
@@ -102,14 +102,14 @@
         <span class="head-group" hidden></span>
       </div>
       <div class="panel-tools">
-        <button data-act="upload" class="tool" data-drop="6" data-menu="no" data-icon="upload" aria-label="Upload" title="Upload files or folders" aria-haspopup="menu"></button>
+        <button data-act="upload" class="tool" data-drop="1" data-menu="no" data-icon="upload" aria-label="Upload" title="Upload files or folders" aria-haspopup="menu"></button>
         <button data-act="download" class="tool" data-icon="download" aria-label="Download" title="Download selected"><span class="tool-label" hidden>Download</span></button>
-        <button data-act="up" class="tool" data-drop="5" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
-        <button data-act="home" class="tool" data-drop="4" data-icon="house" aria-label="Home" title="Home folder"></button>
+        <button data-act="up" class="tool" data-drop="4" data-icon="arrow-up" aria-label="Up" title="Up one folder (Backspace)"></button>
+        <button data-act="home" class="tool" data-drop="2" data-icon="house" aria-label="Home" title="Home folder"></button>
         <button data-act="refresh" class="tool" data-drop="3" data-icon="refresh-cw" aria-label="Refresh" title="Refresh (F5)"></button>
-        <button data-act="mkdir" class="tool" data-drop="2" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
-        <button data-act="follow" class="tool" data-drop="1" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
-        <button data-act="local" class="tool" data-drop="0" data-icon="columns-2" aria-label="Local" title="Show this computer beside the server" aria-pressed="false"></button>
+        <button data-act="mkdir" class="tool" data-drop="0" data-icon="folder-plus" aria-label="New folder" title="New folder"></button>
+        <button data-act="follow" class="tool" data-drop="5" data-icon="locate-fixed" aria-label="Follow" title="Follow the folder of the terminal" aria-pressed="true"></button>
+        <button data-act="local" class="tool" data-icon="columns-2" aria-label="Local" title="Show this computer beside the server" aria-pressed="false"></button>
         <button data-act="more" class="tool" data-icon="ellipsis" aria-label="More" title="More: hidden files, bookmarks, open in terminal, select all, properties" aria-haspopup="menu"></button>
       </div>
       <div id="pathrow" class="pathrow">
@@ -176,6 +176,7 @@
   <script src="util.js"></script>
   <script src="sidebar.js"></script>
   <script src="serverform.js"></script>
+  <script src="welcome.js"></script>
   <script src="tabs.js"></script>
   <script src="filelist.js"></script>
   <script src="panel.js"></script>

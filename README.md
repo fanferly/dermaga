@@ -88,6 +88,7 @@ The checksum catches a damaged or swapped download, but it comes from the same r
 | Ctrl+Shift+T | New local terminal (the shell used last) |
 | Ctrl+Shift+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |
+| Alt+1 to Alt+8, Alt+9 | That tab; the last tab (can be turned off in Settings if a program in the terminal uses these keys) |
 | Ctrl+Shift+F | Find in the terminal |
 | Ctrl+Shift+PageUp, Ctrl+Shift+PageDown | Move the tab left or right |
 | Ctrl+Shift+D | Split the terminal (menu) |
@@ -165,10 +166,14 @@ On Windows, `npm test` runs the tests that do not need Linux and reports the oth
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Dermaga Next
+
+A second version of the same program, written with Rust and Tauri, is being built in `rust/` (branch `rust`). It shows the same window and keeps its own data; it can import from Dermaga, which it only reads. WSL connections, automatic updates and Linux packages are not in it yet. To build it: `npm ci`, `npm ci --prefix rust`, then `npx tauri build` in `rust/`.
+
 ## License
 
 Copyright (C) 2026 Lumiera (fanferly).
 
 Dermaga is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE), either version 3 of the License, or (at your option) any later version. It comes with no warranty. Licenses of the included libraries are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
-The Lumiera name and logo are not covered by the license.
+The names and logos of Lumiera and Dermaga (including the files in `src/renderer/logos`) are not covered by the license.

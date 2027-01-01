@@ -874,6 +874,7 @@ const Sidebar = (() => {
     init, reload, render, edit, newGroup, importMenu, offerImport, markConnected, groupOf,
     server: (id) => server(id),
     count: () => data.servers.length,
+    servers: () => data.servers,
     name: (id) => server(id)?.name,
     address: (id) => { const s = server(id); return s ? address(s) : ''; },
   };

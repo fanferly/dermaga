@@ -104,15 +104,17 @@ module.exports = async (ctx) => {
     await oneRow();
     assert.strictEqual(await page().locator('#panel [data-act=download] .tool-label').isVisible(), false);
     const gone = await names('#panel .panel-tools .over');
+    assert.ok(!gone.includes('Local') && !gone.includes('Follow'), gone.join());
     await narrow('170px');
     await sleep(200);
     await oneRow();
     const more = await names('#panel .panel-tools .over');
-    assert.ok(more.length > gone.length && more.includes('Local') && !more.includes('Download'), more.join());
+    assert.ok(more.length > gone.length && !more.includes('Local') && !more.includes('Download'), more.join());
     assert.strictEqual(await page().locator('#panel [data-act=more]').isVisible(), true);
     await page().click('#panel [data-act=more]');
     const items = await page().locator('#menu .menu-label').allInnerTexts();
     for (const name of more) assert.ok(items.includes(name), `${name} in ${items}`);
+    assert.strictEqual(await page().locator('#panel [data-act=local]').isVisible(), true);
     await shot('p2-overflow-menu');
     /* A button from the menu still works. */
     await page().getByRole('menuitem', { name: 'New folder', exact: true }).click();

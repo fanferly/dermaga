@@ -466,7 +466,19 @@ App.save = async (patch) => {
   /* Until there is a Settings page, its button shows About. */
   const openSettings = () => Settings.show();
 
+  /* The digit row only, with Alt alone: AltGr and the number pad type characters. */
+  function tabNumber(e) {
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (!digit || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || e.getModifierState('AltGraph')) return false;
+    if (App.settings.altTabs === false || document.querySelector('dialog')) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) Tabs.jump(Number(digit[1]));
+    return true;
+  }
+
   function shortcuts(e) {
+    if (tabNumber(e)) return;
     if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog')) return;
     if (e.code === 'Comma' && !e.shiftKey) {
       e.preventDefault();

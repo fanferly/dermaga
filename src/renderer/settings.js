@@ -7,6 +7,7 @@ const Settings = (() => {
   const EDITORS = { 'notepad++': 'Notepad++', notepad: 'Notepad', gedit: 'gedit', 'gnome-text-editor': 'Text Editor', kate: 'Kate', mousepad: 'Mousepad', code: 'Visual Studio Code' };
   let at = 'Terminal';
   let open = false;
+  let closeSettings = () => {};
 
   const option = (label, control, hint = null) => el('label', { class: 'option' },
     el('span', {}, el('span', { text: label }), hint ? el('small', { text: hint }) : null), control);
@@ -30,7 +31,9 @@ const Settings = (() => {
     return [heading('Terminal'),
       choose('Text size', Array.from({ length: 20 }, (_, i) => [String(i + 9), String(i + 9)]), String(s.fontSize), (v) => App.textSize(Number(v) - App.settings.fontSize)),
       choose('Default local terminal', [['', 'Last used'], ...shells.map((x) => [x.id, x.name])], known ? s.defaultShell : '', (v) => App.save({ defaultShell: v }), 'Opened with Ctrl+Shift+T'),
-      check('Show group colors on tabs', s.tabColors !== false, async (on) => { await App.save({ tabColors: on }); Tabs.render(); })];
+      check('Show group colors on tabs', s.tabColors !== false, async (on) => { await App.save({ tabColors: on }); Tabs.render(); }),
+      check('Alt+1 to Alt+9 switch tabs', s.altTabs !== false, (on) => App.save({ altTabs: on }), 'Turn off if a program in the terminal uses these keys'),
+      check('Show the welcome page at startup', s.welcome !== false, async (on) => { await App.save({ welcome: on }); Tabs.renderEmpty(); })];
   }
 
   async function files(redraw) {
@@ -148,7 +151,10 @@ const Settings = (() => {
       el('img', { src: '../../assets/icon.png', width: 72, height: 72, alt: '' }),
       el('div', {}, el('h3', { text: `${BRAND.name} ${App.info.version}` }), el('span', { class: 'hint', text: `by ${BRAND.maker}` }))),
     el('p', { class: 'legal', text: `${BRAND.copyright}\nFree software under ${BRAND.license}, with no warranty. You may share and change it under that license.` }),
-    el('div', { class: 'about-actions' }, el('button', { type: 'button', text: "What's new", onclick: whatsNew }), copy),
+    el('div', { class: 'about-maker' }, el('img', { src: 'logos/lumiera-logo-tagline-on-dark.svg', alt: 'Lumiera', width: 190, height: 54 }),
+      el('p', { text: 'Lumiera is made from the letters of three names. Three sparks, one light.' })),
+    el('div', { class: 'about-actions' }, el('button', { type: 'button', text: "What's new", onclick: whatsNew }),
+      el('button', { type: 'button', text: 'Welcome page', onclick: () => { closeSettings(); Tabs.showWelcome(); } }), copy),
     el('details', { class: 'startup' }, el('summary', { text: 'Startup times' }), table)];
   }
 
@@ -187,6 +193,7 @@ const Settings = (() => {
       cancelValue: true,
       buttons: [{ label: 'Done', value: true, primary: true }],
     });
+    closeSettings = () => shown.close(true);
     draw();
     shown.promise.then(() => { open = false; });
   }

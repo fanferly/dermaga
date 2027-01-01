@@ -27,7 +27,7 @@ pub fn default_settings() -> Object {
         "sidebarCollapsed": false, "updateCheck": true, "lastUpdateCheck": 0, "skippedVersion": "", "lastUpdateDir": "",
         "lastShell": "", "pinLocal": false, "updatePrereleases": true, "networkKeys": [], "columns": {}, "keepDates": true, "bookmarks": {}, "recent": {},
         "splitDirection": "row", "concurrency": 2, "notifyTransfers": true, "activityHeight": 176,
-        "tabColors": true, "defaultShell": ""
+        "tabColors": true, "defaultShell": "", "welcome": true, "altTabs": true
     }) else {
         unreachable!()
     };
@@ -690,6 +690,8 @@ impl Store {
             "keepDates",
             "notifyTransfers",
             "tabColors",
+            "welcome",
+            "altTabs",
         ] {
             if let Some(Value::Bool(b)) = patch.get(k) {
                 self.settings.insert(k.into(), (*b).into());

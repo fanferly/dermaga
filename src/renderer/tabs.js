@@ -151,6 +151,7 @@ const Tabs = (() => {
   async function open(serverId, beside = false) {
     let opened;
     try { opened = await api.openSession(serverId); } catch (e) { return toast(e.message); }
+    Welcome.used(serverId);
     return add(opened.tabId, opened.server.name, serverId, null, beside);
   }
 
@@ -163,6 +164,7 @@ const Tabs = (() => {
 
   /* shell: null for a server, {id, kind, name} for a local terminal. */
   function add(tabId, title, serverId, shell, beside) {
+    Welcome.opened();
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
       fontSize: App.settings.fontSize,
@@ -243,6 +245,7 @@ const Tabs = (() => {
 
   function activate(id) {
     const changed = active !== id;
+    over = false;
     /* A tab that is not on screen takes the place of the focused one. */
     if (split && id && !split.ids.includes(id)) split.ids[Math.max(0, split.ids.indexOf(active))] = id;
     active = id;
@@ -645,6 +648,7 @@ const Tabs = (() => {
 
   function init() {
     const strip = $('#tabs');
+    addEventListener('keydown', escapeWelcome, true);
     strip.addEventListener('scroll', shade);
     strip.addEventListener('wheel', (e) => { if (!e.deltaX) strip.scrollLeft += e.deltaY; }, { passive: true });
     new ResizeObserver(() => { reveal(); }).observe(strip);
@@ -698,21 +702,43 @@ const Tabs = (() => {
     }));
   }
 
+  /* The welcome page was asked for while tabs are open. */
+  let over = false;
+
   function renderEmpty() {
     const box = $('#empty');
-    box.hidden = tabs.size > 0;
-    if (box.hidden) return;
-    const local = el('button', { text: 'Open a local terminal', title: 'A terminal on this computer (Ctrl+Shift+T)', onclick: () => openLocal() });
-    if (Sidebar.count()) {
-      box.replaceChildren(el('h1', { text: 'No open sessions' }), el('p', { text: 'Double-click a server in the list to connect.' }),
-        el('div', { class: 'inline' }, local));
-    } else {
-      const sources = App.info.platform === 'win32' ? 'PuTTY / MTPuTTY' : 'MTPuTTY';
-      const importButton = el('button', { class: 'primary', text: `Import from ${sources}`, onclick: (e) => Sidebar.importMenu(e.currentTarget) });
-      box.replaceChildren(el('h1', { text: 'Add your first server' }),
-        el('p', { text: 'Terminal and files share one sign-in.' }),
-        el('div', { class: 'inline' }, importButton, el('button', { text: 'Add server', onclick: () => Sidebar.edit(null) }), local));
-    }
+    if (!tabs.size) over = false;
+    box.hidden = tabs.size > 0 && !over;
+    box.classList.toggle('over', over);
+    if (!box.hidden) Welcome.render(box, over);
+  }
+
+  function hideWelcome() {
+    if (!over) return;
+    over = false;
+    renderEmpty();
+    current()?.term.focus();
+  }
+
+  /* On top of the terminals, which keep running; Esc or a click on a tab goes back. */
+  function showWelcome() {
+    if (tabs.size) over = true;
+    else Welcome.hold();
+    renderEmpty();
+    $('#empty').querySelector('button')?.focus();
+  }
+
+  function escapeWelcome(e) {
+    if (!over || e.key !== 'Escape' || document.querySelector('dialog, #menu')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    hideWelcome();
+  }
+
+  /* Alt+1 to Alt+8: that tab; Alt+9: the last one. */
+  function jump(n) {
+    const id = n === 9 ? order[order.length - 1] : order[n - 1];
+    if (id) activate(id);
   }
 
   function setStatus(id, status, note) {
@@ -735,7 +761,7 @@ const Tabs = (() => {
     App.status();
     if (tab.shell) Local.onStatus(tab);
     else Files.onStatus(tab);
-    if (status === 'connected' && id === active && !document.querySelector('dialog')) tab.term.focus();
+    if (status === 'connected' && id === active && !over && !document.querySelector('dialog')) tab.term.focus();
   }
 
   function data(id, bytes) {
@@ -899,5 +925,5 @@ const Tabs = (() => {
     split: () => split && { ids: [...split.ids] },
     /* A split of a server tab and a local one keeps one arrangement of panels, so that moving between them resizes nothing. */
     mixedSplit: () => !!split && split.ids.some((id) => !tabs.get(id)?.shell),
-    activate, close, cycle, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
+    activate, close, cycle, jump, showWelcome, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
 })();

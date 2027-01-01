@@ -147,7 +147,7 @@ const DEFAULT_SETTINGS = { fontSize: 14, sidebarWidth: 260, panelWidth: 380, pan
   sidebarCollapsed: false, updateCheck: true, lastUpdateCheck: 0, skippedVersion: '', lastUpdateDir: '',
   lastShell: '', pinLocal: false, updatePrereleases: true, networkKeys: [], columns: {}, keepDates: true, bookmarks: {}, recent: {},
   splitDirection: 'row', concurrency: 2, notifyTransfers: true, activityHeight: 176,
-  tabColors: true, defaultShell: '' };
+  tabColors: true, defaultShell: '', welcome: true, altTabs: true };
 
 function createStore(dir, notify) {
   const serversFile = path.join(dir, 'servers.json');
@@ -374,7 +374,7 @@ function createStore(dir, notify) {
       num('concurrency', 1, 4);
       num('activityHeight', 100, 2000);
       if (Number.isFinite(patch.localSplit)) settings.localSplit = Math.min(0.75, Math.max(0.25, patch.localSplit));
-      for (const k of ['panelOpen', 'showHidden', 'followTerminal', 'localOpen', 'localShowHidden', 'sidebarCollapsed', 'updateCheck', 'updatePrereleases', 'pinLocal', 'keepDates', 'notifyTransfers', 'tabColors']) if (typeof patch[k] === 'boolean') settings[k] = patch[k];
+      for (const k of ['panelOpen', 'showHidden', 'followTerminal', 'localOpen', 'localShowHidden', 'sidebarCollapsed', 'updateCheck', 'updatePrereleases', 'pinLocal', 'keepDates', 'notifyTransfers', 'tabColors', 'welcome', 'altTabs']) if (typeof patch[k] === 'boolean') settings[k] = patch[k];
       if (Number.isFinite(patch.lastUpdateCheck)) settings.lastUpdateCheck = patch.lastUpdateCheck;
       for (const k of ['lastDownloadDir', 'lastLocalDir', 'editorPath', 'skippedVersion', 'lastUpdateDir', 'lastShell']) if (typeof patch[k] === 'string') settings[k] = patch[k];
       if (typeof patch.defaultShell === 'string' && patch.defaultShell.length <= 120) settings.defaultShell = patch.defaultShell;

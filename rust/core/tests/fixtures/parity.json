@@ -1299,7 +1299,9 @@
     "notifyTransfers": true,
     "activityHeight": 176,
     "tabColors": true,
-    "defaultShell": ""
+    "defaultShell": "",
+    "welcome": true,
+    "altTabs": true
    },
    "notices": []
   },
@@ -1510,7 +1512,7 @@
    ],
    "after": {
     "servers.json": "{\n  \"version\": 1,\n  \"folders\": [],\n  \"servers\": [],\n  \"unknownTop\": [\n    1,\n    2\n  ]\n}",
-    "settings.json": "{\n  \"fontSize\": 14,\n  \"sidebarWidth\": 160,\n  \"panelWidth\": 900,\n  \"panelOpen\": false,\n  \"showHidden\": false,\n  \"followTerminal\": true,\n  \"lastDownloadDir\": \"\",\n  \"localOpen\": false,\n  \"localShowHidden\": false,\n  \"localSplit\": 0.5,\n  \"termHeight\": 0,\n  \"lastLocalDir\": \"\",\n  \"localDirs\": {\n    \"s1\": \"/home\"\n  },\n  \"editor\": \"kate\",\n  \"editorPath\": \"\",\n  \"sidebarCollapsed\": false,\n  \"updateCheck\": true,\n  \"lastUpdateCheck\": 0,\n  \"skippedVersion\": \"\",\n  \"lastUpdateDir\": \"\",\n  \"lastShell\": \"cmd\",\n  \"pinLocal\": false,\n  \"updatePrereleases\": true,\n  \"networkKeys\": [\n    \"\\\\\\\\host.example.test\\\\share\\\\key\"\n  ],\n  \"columns\": {\n    \"remote\": {\n      \"shown\": [\n        \"size\",\n        \"link\"\n      ],\n      \"widths\": {\n        \"size\": 40,\n        \"type\": 600\n      }\n    },\n    \"local\": {\n      \"shown\": [\n        \"size\",\n        \"mtime\"\n      ],\n      \"widths\": {\n        \"mtime\": 121\n      }\n    }\n  },\n  \"keepDates\": true,\n  \"bookmarks\": {},\n  \"recent\": {},\n  \"splitDirection\": \"col\",\n  \"concurrency\": 3,\n  \"notifyTransfers\": true,\n  \"activityHeight\": 150,\n  \"tabColors\": false,\n  \"defaultShell\": \"\",\n  \"futureSetting\": true\n}"
+    "settings.json": "{\n  \"fontSize\": 14,\n  \"sidebarWidth\": 160,\n  \"panelWidth\": 900,\n  \"panelOpen\": false,\n  \"showHidden\": false,\n  \"followTerminal\": true,\n  \"lastDownloadDir\": \"\",\n  \"localOpen\": false,\n  \"localShowHidden\": false,\n  \"localSplit\": 0.5,\n  \"termHeight\": 0,\n  \"lastLocalDir\": \"\",\n  \"localDirs\": {\n    \"s1\": \"/home\"\n  },\n  \"editor\": \"kate\",\n  \"editorPath\": \"\",\n  \"sidebarCollapsed\": false,\n  \"updateCheck\": true,\n  \"lastUpdateCheck\": 0,\n  \"skippedVersion\": \"\",\n  \"lastUpdateDir\": \"\",\n  \"lastShell\": \"cmd\",\n  \"pinLocal\": false,\n  \"updatePrereleases\": true,\n  \"networkKeys\": [\n    \"\\\\\\\\host.example.test\\\\share\\\\key\"\n  ],\n  \"columns\": {\n    \"remote\": {\n      \"shown\": [\n        \"size\",\n        \"link\"\n      ],\n      \"widths\": {\n        \"size\": 40,\n        \"type\": 600\n      }\n    },\n    \"local\": {\n      \"shown\": [\n        \"size\",\n        \"mtime\"\n      ],\n      \"widths\": {\n        \"mtime\": 121\n      }\n    }\n  },\n  \"keepDates\": true,\n  \"bookmarks\": {},\n  \"recent\": {},\n  \"splitDirection\": \"col\",\n  \"concurrency\": 3,\n  \"notifyTransfers\": true,\n  \"activityHeight\": 150,\n  \"tabColors\": false,\n  \"defaultShell\": \"\",\n  \"welcome\": true,\n  \"altTabs\": true,\n  \"futureSetting\": true\n}"
    },
    "settings": {
     "fontSize": 14,
@@ -1571,6 +1573,8 @@
     "activityHeight": 150,
     "tabColors": false,
     "defaultShell": "",
+    "welcome": true,
+    "altTabs": true,
     "futureSetting": true
    },
    "notices": []
@@ -1647,7 +1651,9 @@
     "notifyTransfers": true,
     "activityHeight": 176,
     "tabColors": true,
-    "defaultShell": ""
+    "defaultShell": "",
+    "welcome": true,
+    "altTabs": true
    },
    "notices": [
     "servers.json was damaged and could not be read. A copy was saved as servers.json.broken-T and the app started with an empty one.",
@@ -1709,7 +1715,9 @@
     "notifyTransfers": true,
     "activityHeight": 176,
     "tabColors": true,
-    "defaultShell": ""
+    "defaultShell": "",
+    "welcome": true,
+    "altTabs": true
    },
    "notices": []
   },
@@ -1809,7 +1817,9 @@
     "notifyTransfers": true,
     "activityHeight": 176,
     "tabColors": true,
-    "defaultShell": ""
+    "defaultShell": "",
+    "welcome": true,
+    "altTabs": true
    },
    "notices": []
   }
@@ -2112,7 +2122,7 @@
     }
    ]
   },
-  "plain": "{\n  \"format\": \"dermaga-connections\",\n  \"version\": 1,\n  \"exportedAt\": \"2026-12-31T03:23:03.242Z\",\n  \"folders\": [\n    {\n      \"id\": \"f1\",\n      \"name\": \"Work\",\n      \"parentId\": null,\n      \"color\": \"blue\"\n    },\n    {\n      \"id\": \"f2\",\n      \"name\": \" Inner \",\n      \"parentId\": \"f1\"\n    },\n    {\n      \"id\": \"f3\",\n      \"name\": \"Empty\",\n      \"parentId\": null\n    }\n  ],\n  \"servers\": [\n    {\n      \"id\": \"s1\",\n      \"name\": \"Build box\",\n      \"folderId\": \"f2\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"legacyAlgorithms\": true,\n      \"note\": \"é \\\"quoted\\\"  \"\n    },\n    {\n      \"id\": \"s2\",\n      \"name\": \"Key\",\n      \"folderId\": null,\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"key\",\n      \"keyPath\": \"C:\\\\keys\\\\id\",\n      \"startDir\": \"/srv\",\n      \"startInTerminal\": true\n    },\n    {\n      \"id\": \"s3\",\n      \"kind\": \"wsl\",\n      \"distro\": \"Debian\",\n      \"name\": \"Debian\",\n      \"folderId\": \"f1\",\n      \"username\": \"\",\n      \"startDir\": \"\",\n      \"note\": \"\"\n    }\n  ]\n}",
+  "plain": "{\n  \"format\": \"dermaga-connections\",\n  \"version\": 1,\n  \"exportedAt\": \"2027-01-01T12:01:14.208Z\",\n  \"folders\": [\n    {\n      \"id\": \"f1\",\n      \"name\": \"Work\",\n      \"parentId\": null,\n      \"color\": \"blue\"\n    },\n    {\n      \"id\": \"f2\",\n      \"name\": \" Inner \",\n      \"parentId\": \"f1\"\n    },\n    {\n      \"id\": \"f3\",\n      \"name\": \"Empty\",\n      \"parentId\": null\n    }\n  ],\n  \"servers\": [\n    {\n      \"id\": \"s1\",\n      \"name\": \"Build box\",\n      \"folderId\": \"f2\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"legacyAlgorithms\": true,\n      \"note\": \"é \\\"quoted\\\"  \"\n    },\n    {\n      \"id\": \"s2\",\n      \"name\": \"Key\",\n      \"folderId\": null,\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"key\",\n      \"keyPath\": \"C:\\\\keys\\\\id\",\n      \"startDir\": \"/srv\",\n      \"startInTerminal\": true\n    },\n    {\n      \"id\": \"s3\",\n      \"kind\": \"wsl\",\n      \"distro\": \"Debian\",\n      \"name\": \"Debian\",\n      \"folderId\": \"f1\",\n      \"username\": \"\",\n      \"startDir\": \"\",\n      \"note\": \"\"\n    }\n  ]\n}",
   "password": "invented file password",
   "secrets": {
    "s1": {
@@ -2122,7 +2132,7 @@
     "passphrase": "phrase"
    }
   },
-  "sealed": "{\n  \"format\": \"dermaga-connections\",\n  \"version\": 1,\n  \"exportedAt\": \"2026-12-31T03:23:03.244Z\",\n  \"folders\": [\n    {\n      \"id\": \"f1\",\n      \"name\": \"Work\",\n      \"parentId\": null,\n      \"color\": \"blue\"\n    },\n    {\n      \"id\": \"f2\",\n      \"name\": \" Inner \",\n      \"parentId\": \"f1\"\n    },\n    {\n      \"id\": \"f3\",\n      \"name\": \"Empty\",\n      \"parentId\": null\n    }\n  ],\n  \"servers\": [\n    {\n      \"id\": \"s1\",\n      \"name\": \"Build box\",\n      \"folderId\": \"f2\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"legacyAlgorithms\": true,\n      \"note\": \"é \\\"quoted\\\"  \"\n    },\n    {\n      \"id\": \"s2\",\n      \"name\": \"Key\",\n      \"folderId\": null,\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"key\",\n      \"keyPath\": \"C:\\\\keys\\\\id\",\n      \"startDir\": \"/srv\",\n      \"startInTerminal\": true\n    },\n    {\n      \"id\": \"s3\",\n      \"kind\": \"wsl\",\n      \"distro\": \"Debian\",\n      \"name\": \"Debian\",\n      \"folderId\": \"f1\",\n      \"username\": \"\",\n      \"startDir\": \"\",\n      \"note\": \"\"\n    }\n  ],\n  \"secrets\": {\n    \"kdf\": \"scrypt\",\n    \"N\": 131072,\n    \"r\": 8,\n    \"p\": 1,\n    \"salt\": \"hphfvZn60KVtVcryubCo9Q==\",\n    \"iv\": \"kj05cF56otz/Qlje\",\n    \"tag\": \"p6MJaOaLY9bxnJQ5YnMZmQ==\",\n    \"data\": \"lNDPp2CY/wfxS5/Uba2JUYGlXLk2HkF84X5IPYe0lowuRFdKpXEqFZsB/ZDOseO6Rpd/aD+j38FU78dV3cZ9UQ==\"\n  }\n}"
+  "sealed": "{\n  \"format\": \"dermaga-connections\",\n  \"version\": 1,\n  \"exportedAt\": \"2027-01-01T12:01:14.208Z\",\n  \"folders\": [\n    {\n      \"id\": \"f1\",\n      \"name\": \"Work\",\n      \"parentId\": null,\n      \"color\": \"blue\"\n    },\n    {\n      \"id\": \"f2\",\n      \"name\": \" Inner \",\n      \"parentId\": \"f1\"\n    },\n    {\n      \"id\": \"f3\",\n      \"name\": \"Empty\",\n      \"parentId\": null\n    }\n  ],\n  \"servers\": [\n    {\n      \"id\": \"s1\",\n      \"name\": \"Build box\",\n      \"folderId\": \"f2\",\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"password\",\n      \"legacyAlgorithms\": true,\n      \"note\": \"é \\\"quoted\\\"  \"\n    },\n    {\n      \"id\": \"s2\",\n      \"name\": \"Key\",\n      \"folderId\": null,\n      \"host\": \"build.example.test\",\n      \"port\": 22,\n      \"username\": \"sam\",\n      \"auth\": \"key\",\n      \"keyPath\": \"C:\\\\keys\\\\id\",\n      \"startDir\": \"/srv\",\n      \"startInTerminal\": true\n    },\n    {\n      \"id\": \"s3\",\n      \"kind\": \"wsl\",\n      \"distro\": \"Debian\",\n      \"name\": \"Debian\",\n      \"folderId\": \"f1\",\n      \"username\": \"\",\n      \"startDir\": \"\",\n      \"note\": \"\"\n    }\n  ],\n  \"secrets\": {\n    \"kdf\": \"scrypt\",\n    \"N\": 131072,\n    \"r\": 8,\n    \"p\": 1,\n    \"salt\": \"g/8zzfgOETS+kdach6o7VQ==\",\n    \"iv\": \"fMXSaggm/82j/MlL\",\n    \"tag\": \"2F1yMwcnVBCgL74TpBssgw==\",\n    \"data\": \"Fm+FY3bv3elJs/t3L5wCSDENW57JSziBHuH8LJkoxESFALtS999+9MtJnKtlxPIZnX9wSK/9FcCWSc65UrBT1Q==\"\n  }\n}"
  },
  "reg": {
   "text": "HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\Default%20Settings\r\n    HostName    REG_SZ    \r\n\r\nHKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\web%20one\r\n    HostName    REG_SZ    sam@web.example.test\r\n    PortNumber    REG_DWORD    0x8ae\r\n    Protocol    REG_SZ    ssh\r\n    Password    REG_SZ    never-read\r\n\r\nHKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\%C3%A9t%ZZ\r\n    HostName    REG_SZ    db.example.test\r\n    UserName    REG_SZ    admin\r\n    PublicKeyFile    REG_SZ    C:\\keys\\db.ppk\r\n    PortNumber    REG_DWORD    0x0\r\n\r\nHKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\serial\r\n    HostName    REG_SZ    COM1\r\n    Protocol    REG_SZ    serial\r\n\r\nHKEY_LOCAL_MACHINE\\Other\r\n    HostName    REG_SZ    stray.example.test",
