@@ -21,6 +21,7 @@ const path = require('path');
 const { spawn, execFileSync, spawnSync } = require('child_process');
 const { start, sleep, ROWS } = require('./webdriver');
 const filesAndMore = require('./drive-files');
+const { part, check } = require('./parts');
 const { pages, emptyPages, watchSplash } = require('./drive-pages');
 
 const [app, out] = process.argv.slice(2).map((p) => path.resolve(p));
@@ -488,7 +489,7 @@ async function main() {
     for (const text of [first.text, second.text]) assert(!text.includes(sshd.user) && !text.includes('127.0.0.1'), 'the report names something');
     await closeTabs(w, p);
     for (const shellId of windows ? ['powershell', 'cmd'] : ['login']) {
-      await resizing(w, p, shellId);
+      await part({ w, shot }, `resizing, ${shellId}`, () => resizing(w, p, shellId));
       await closeTabs(w, p);
     }
     await pages({ w, p, shot });
@@ -504,6 +505,7 @@ async function main() {
     }
     if (!windows) assert.strictEqual(spawnSync('grep', ['-rqF', sshd.password, env.home]).status, 1, 'the password was stored');
     assert.deepStrictEqual(snapshot(env.old), before, 'the old data folder changed');
+    check();
     console.log(`All checks passed${env.keyring ? '' : ' (without a keyring: saved passwords not tried)'}.`);
   } catch (e) {
     if (w) await shot(w, 'failed').catch(() => {});
