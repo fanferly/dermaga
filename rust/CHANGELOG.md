@@ -9,6 +9,9 @@ beside Dermaga 0.6.0 and does not change its data.
 - The cursor of a terminal with nothing going on stops blinking after 15 seconds, so an idle window
   does less work. It blinks again when you type or when there is new output.
 - "Full details on GitHub" under "What's new".
+- The welcome page lists favorites first, then the servers you use often, then the ones used last.
+- "Reopen tabs from last time" on the welcome page: each tab connects when you first open it, with
+  the folders and the split as they were.
 
 ## 0.2.0
 

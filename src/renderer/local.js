@@ -39,7 +39,7 @@ const Local = (() => {
     if (!App.showsLocal()) return;
     const s = state();
     /* The folder comes first: asking every drive letter can take a while on some computers. */
-    if (!s.loaded && !s.loading && !s.error) await load(tab, null);
+    if (!s.loaded && !s.loading && !s.error) await load(tab, s.path ?? null);
     if (!roots) {
       roots = await api.localRoots().catch((e) => { toast(e.message); return null; });
       renderPlaces();
@@ -60,12 +60,20 @@ const Local = (() => {
       Object.assign(s, { path: result.path, parent: result.parent, entries: result.entries, loaded: true });
       if (!same || !keep) { s.selected.clear(); s.cursor = 0; s.anchor = 0; }
       list.arrange(s);
+      s.restore = null;
+      Reopen.changed();
       if (shown()) {
         render();
         if (!same) $('#locallist').scrollTop = 0;
       }
     } catch (e) {
       if (request !== s.request) return;
+      if (s.restore && path === s.restore) {
+        Object.assign(s, { restore: null, path: null });
+        toast(`${Panel.clean(path)} could not be opened: ${e.message}`);
+        load(owner, null);
+        return;
+      }
       if (s.loaded) toast(e.message);
       else s.error = e.message;
       if (shown()) render();
@@ -399,7 +407,10 @@ const Local = (() => {
     });
   }
 
-  return { init, show, onStatus,
+  /* Where the panel of a reopened tab starts. */
+  const restore = (t, path) => { t.local = newListState({ parent: null, path, restore: path }); };
+
+  return { init, show, onStatus, restore,
     /* Changed in Settings. */
     followChanged: () => {
       if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.shell && t.status === 'connected') prime(t);

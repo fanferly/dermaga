@@ -646,3 +646,5 @@ dialog .export-list .export-group > span { font-weight: 600; }
 .export-list p { margin: 4px 0 0; }
 .whats-new { max-height: min(360px, 55vh); overflow: auto; margin: 0; padding-left: 18px; }
 .whats-new li { margin-bottom: 4px; }
+.welcome-reopen { margin-bottom: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

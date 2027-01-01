@@ -106,12 +106,21 @@ const Files = (() => {
       s.loaded = true;
       if (!same || !keepSelection) { s.selected.clear(); s.cursor = 0; s.anchor = 0; }
       list.arrange(s);
+      s.restore = null;
+      Reopen.changed();
       if (t === tab) {
         render();
         if (!same) $('#filelist').scrollTop = 0;
       }
     } catch (e) {
       if (request !== s.request) return;
+      /* The folder of last time: gone, so the one the server starts in. */
+      if (s.restore && path === s.restore) {
+        Object.assign(s, { restore: null, path: null });
+        toast(`${Panel.clean(path)} could not be opened: ${e.message}`);
+        load(t, null);
+        return;
+      }
       /* Keep the listing when a typed or clicked folder cannot be opened. */
       if (s.loaded) { if (!quiet) toast(e.message); }
       else s.error = e.message;
@@ -540,8 +549,11 @@ const Files = (() => {
     });
   }
 
+  /* Where the panel of a reopened tab starts. */
+  const restore = (t, path) => Object.assign(state(t), { path, restore: path });
+
   return {
-    init, show, onStatus, refresh, renderHead,
+    init, show, onStatus, refresh, renderHead, restore,
     /* Changed in Settings. */
     followChanged: () => {
       if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.status === 'connected') prime(t);

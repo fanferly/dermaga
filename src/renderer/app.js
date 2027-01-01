@@ -720,6 +720,7 @@ App.save = async (patch) => {
     Local.show(null);
     await Sidebar.reload();
     api.startupUsable();
+    guard(Reopen.init());
     App.secretsReady = api.secretsAvailable().then((available) => { App.info.secretsAvailable = available; }).catch((e) => toast(e.message));
     if (App.has('editing')) Editing.init().catch((e) => toast(e.message));
     for (const message of App.info.notices) toast(message);

@@ -165,7 +165,6 @@ const Tabs = (() => {
   async function open(serverId, beside = false) {
     let opened;
     try { opened = await api.openSession(serverId); } catch (e) { return toast(e.message); }
-    Welcome.used(serverId);
     return add(opened.tabId, opened.server.name, serverId, null, beside);
   }
 
@@ -176,9 +175,13 @@ const Tabs = (() => {
     return add(opened.tabId, opened.server.name, null, opened.shell, beside);
   }
 
-  /* shell: null for a server, {id, kind, name} for a local terminal. */
-  function add(tabId, title, serverId, shell, beside) {
+  /*
+   * shell: null for a server, {id, kind, name} for a local terminal. later: the tab is not
+   * shown yet and connects when it first is.
+   */
+  function add(tabId, title, serverId, shell, beside, later) {
     Welcome.opened();
+    Reopen.used();
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
       fontSize: App.settings.fontSize,
@@ -242,10 +245,58 @@ const Tabs = (() => {
       paste(tab, e.clipboardData.getData('text/plain'));
     }, true);
 
+    if (later) {
+      Object.assign(tab, { waiting: true, status: 'closed' });
+      message.textContent = '○ Not connected yet';
+      bar.hidden = false;
+      return tab;
+    }
     if (beside && tabs.has(active)) split = { ids: [active, tabId], ratio: split?.ratio || 0.5 };
     activate(tabId);
     refit(tab);
     return guard(api.connect(tabId, term.cols, term.rows));
+  }
+
+  /* A reopened tab connects when it is first on screen. */
+  function wake(tab) {
+    if (!tab.waiting || !onScreen(tab)) return;
+    Object.assign(tab, { waiting: false, status: 'connecting' });
+    tab.bar.hidden = true;
+    refit(tab);
+    guard(api.connect(tab.id, tab.term.cols, tab.term.rows));
+  }
+
+  /* What is opened again next time. */
+  function snapshot() {
+    return {
+      tabs: order.map((id) => {
+        const t = tabs.get(id);
+        return { ...(t.shell ? { shell: t.shell.id } : { server: t.serverId }), folder: t.files?.path, pc: t.local?.path };
+      }),
+      active: order.indexOf(active),
+      split: split ? split.ids.map((id) => order.indexOf(id)) : null,
+      ratio: split?.ratio,
+    };
+  }
+
+  /* The tabs of last time, all of them at once; only what is shown connects. */
+  async function restore(wanted, last) {
+    const made = new Map();
+    for (const item of wanted) {
+      let opened;
+      try { opened = await (item.server ? api.openSession(item.server) : api.openLocalTerminal(item.shell)); } catch (e) { toast(e.message); continue; }
+      const tab = add(opened.tabId, opened.server.name, item.server || null, item.server ? null : opened.shell, false, true);
+      if (typeof item.folder === 'string' && item.server) Files.restore(tab, item.folder);
+      if (typeof item.pc === 'string') Local.restore(tab, item.pc);
+      made.set(item.at, tab.id);
+    }
+    if (!made.size) return;
+    const pair = (Array.isArray(last.split) ? last.split : []).map((at) => made.get(at));
+    if (pair.length === 2 && pair[0] && pair[1] && pair[0] !== pair[1]) split = { ids: pair, ratio: Number(last.ratio) || 0.5 };
+    const front = made.get(last.active) || made.values().next().value;
+    /* A split that leaves out the tab in front would put it in the place of one of the two. */
+    if (split && !split.ids.includes(front)) split = null;
+    activate(front);
   }
 
   function refit(tab) {
@@ -275,6 +326,9 @@ const Tabs = (() => {
     /* A local tab has its own arrangement of panels. */
     App.relayout();
     if (tab) { refit(tab); tab.term.focus(); }
+    const woken = [...tabs.values()].filter((t) => t.waiting && onScreen(t));
+    woken.forEach(wake);
+    if (woken.length) renderTabs();
     closeFind();
     Files.show(tab?.shell ? null : tab);
     Local.show(tab);
@@ -282,6 +336,7 @@ const Tabs = (() => {
   }
 
   const statusOf = (t) => {
+    if (t.waiting) return ['○', 'Not connected yet'];
     const [glyph, label] = STATUS[t.status];
     return [glyph, t.shell ? { Connecting: 'Starting', Connected: 'Running', Disconnected: 'Ended', Error: 'Error' }[label] : label];
   };
@@ -627,6 +682,7 @@ const Tabs = (() => {
     shade();
     renderRail();
     Sidebar.markConnected();
+    Reopen.changed();
   }
 
   /* The edge says when there are more tabs beyond it. */
@@ -679,6 +735,7 @@ const Tabs = (() => {
       if (!split) return;
       split.ratio = Math.min(0.95, Math.max(0.05, ratio));
       showPanes();
+      Reopen.changed();
       placeFind();
     };
     const nudge = (by) => (times) => set(Number($('#terminals').style.getPropertyValue('--ratio')) + by * times);
@@ -761,7 +818,10 @@ const Tabs = (() => {
   function setStatus(id, status, note) {
     const tab = tabs.get(id);
     if (!tab) return;
-    if (status === 'connected' && tab.status !== 'connected') tab.cwd = undefined;
+    if (status === 'connected' && tab.status !== 'connected') {
+      tab.cwd = undefined;
+      if (tab.serverId) Welcome.used(tab.serverId);
+    }
     tab.status = status;
     tab.note = note;
     const ended = status === 'closed' || status === 'error';
@@ -944,5 +1004,5 @@ const Tabs = (() => {
     split: () => split && { ids: [...split.ids] },
     /* A split of a server tab and a local one keeps one arrangement of panels, so that moving between them resizes nothing. */
     mixedSplit: () => !!split && split.ids.some((id) => !tabs.get(id)?.shell),
-    activate, close, cycle, jump, showWelcome, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
+    activate, close, cycle, jump, snapshot, restore, showWelcome, current, setStatus, data, renderEmpty, pasteClipboard, copySelection, openFind, closeFind, find, setFontSize, get: (id) => tabs.get(id), all: () => [...tabs.values()] };
 })();
