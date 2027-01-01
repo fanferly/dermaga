@@ -60,6 +60,23 @@ async function pages({ w, p, shot }) {
   await shot(w, '30-welcome');
   await idle('no tab (welcome page)');
 
+  /* The smallest window with the panel open: the Lumiera logo is not behind it. */
+  await w.resize(900, 560);
+  const panel = (open) => w.run(`if (document.querySelector('#activity').hidden === ${open}) document.querySelector('#strip-transfers').click();`);
+  await panel(true);
+  await sleep(600);
+  assert.strictEqual(await w.run("return document.querySelector('#activity').hidden"), false);
+  assert.strictEqual(await w.run(`const img = document.querySelector('#empty .welcome-foot img');
+    const r = img.getBoundingClientRect();
+    const box = document.querySelector('#empty').getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    return r.height > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 && r.bottom <= innerHeight
+      && document.elementFromPoint(x, r.top + 2) === img && document.elementFromPoint(x, r.bottom - 2) === img;`), true, 'the Lumiera logo is covered');
+  await shot(w, '30b-welcome-panel-smallest');
+  await panel(false);
+  await w.resize(1280, 800);
+  await sleep(600);
+
   /* Three terminals and the keys for them. */
   for (let i = 1; i <= 3; i++) {
     await w.run('Tabs.openLocal();');

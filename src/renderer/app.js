@@ -96,6 +96,10 @@ App.save = async (patch) => {
       bar.setAttribute('aria-valuemin', String(min));
       bar.setAttribute('aria-valuemax', String(Math.round(most)));
     }
+    /* The middle of the window ends where a panel lying over it begins, so that its foot is seen. */
+    const over = $('#activity');
+    const cover = !over.hidden && over.classList.contains('float') ? $('#center').getBoundingClientRect().bottom - over.getBoundingClientRect().top : 0;
+    $('#empty').style.bottom = cover > 0 ? `${Math.ceil(cover)}px` : '';
     App.syncTransfer();
   }
 

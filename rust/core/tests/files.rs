@@ -440,3 +440,184 @@ async fn this_computer() {
     assert!(h.call("bookmarks:add", json!([null, "relative"])).await.is_err());
     assert!(b.server.len() > 1);
 }
+
+/* ---------- editing ---------- */
+impl Bench {
+    /* The local copy of an edit, which is what the editor would have open. */
+    async fn copy_of(&self, id: &str) -> PathBuf {
+        let dir = self.h.data.join("data/edit").join(id).join("file");
+        std::fs::read_dir(dir).unwrap().next().unwrap().unwrap().path()
+    }
+
+    async fn edit(&self, name: &str) -> String {
+        let opened = self.h.ok("edit:open", json!([self.tab, self.remote(), name, "default"])).await;
+        opened["id"].as_str().unwrap().to_string()
+    }
+
+    async fn state(&self, id: &str) -> (String, String) {
+        let list = self.h.ok("edit:list", json!([])).await;
+        let edit = list["edits"].as_array().unwrap().iter().find(|e| e["id"] == id).cloned();
+        edit.map_or_else(Default::default, |e| (e["state"].as_str().unwrap().into(), e["note"].as_str().unwrap().into()))
+    }
+
+    async fn becomes(&self, id: &str, wanted: &str) -> String {
+        let start = Instant::now();
+        loop {
+            let (state, note) = self.state(id).await;
+            if state == wanted {
+                return note;
+            }
+            assert!(start.elapsed() < Duration::from_secs(30), "waiting for {wanted}: {state} {note}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /* The tests have no editor to open: the program chosen in the settings does nothing. */
+    fn harmless_editor(&self) {
+        self.h.host.pick.lock().unwrap().replace("/bin/true".into());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_file_is_uploaded_and_a_conflict_is_asked_about() {
+    need_sshd!();
+    let b = Bench::new("e1").await;
+    b.harmless_editor();
+    b.h.ok("edit:set-default", json!(["choose"])).await;
+    let target = b.write_remote("conf", b"one\n");
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o604)).unwrap();
+    let id = b.edit("conf").await;
+    let copy = b.copy_of(&id).await;
+    assert_eq!(std::fs::read(&copy).unwrap(), b"one\n");
+    assert_eq!(mode(&copy), 0o600, "only for this account");
+    assert_eq!(b.edit("conf").await, id, "one copy for a file");
+
+    /* A save, and one made by writing another file over it. */
+    std::fs::write(&copy, "two\n").unwrap();
+    b.becomes(&id, "uploaded").await;
+    assert_eq!(std::fs::read(&target).unwrap(), b"two\n");
+    assert_eq!(mode(&target), 0o604);
+    let beside = copy.with_file_name("conf~");
+    std::fs::write(&beside, "three\n").unwrap();
+    std::fs::rename(&beside, &copy).unwrap();
+    b.until("the second save", |_| std::fs::read(&target).unwrap() == b"three\n").await;
+    assert!(b.h.asked().iter().all(|k| k != "edit-conflict"));
+
+    /* Not to be moved while it is edited. */
+    std::fs::create_dir(b.there.join("to")).unwrap();
+    b.sshd.own(&b.there.join("to"));
+    let moved = b.h.ok("ops:move", json!([b.tab, b.remote(), ["conf"], format!("{}/to", b.remote())])).await;
+    assert!(moved["failed"].to_string().contains("being edited"), "{moved}");
+    assert!(target.exists());
+
+    /* The same size and most likely the same second: the content tells. */
+    b.write_remote("conf", b"THEIR\n");
+    b.h.answer(|kind, _| Some(if kind == "edit-conflict" { json!("keep") } else { json!(true) }));
+    std::fs::write(&copy, "four\n").unwrap();
+    assert!(b.becomes(&id, "not-uploaded").await.starts_with("Server version kept"));
+    assert_eq!(std::fs::read(&target).unwrap(), b"THEIR\n");
+    b.h.answer(|_, _| Some(json!("copy")));
+    b.h.ok("edit:retry", json!([id])).await;
+    let note = b.becomes(&id, "uploaded").await;
+    let name = note.strip_prefix("Saved as ").unwrap_or_else(|| panic!("{note}"));
+    assert_eq!(std::fs::read(b.there.join(name)).unwrap(), b"four\n");
+    assert_eq!(std::fs::read(&target).unwrap(), b"THEIR\n");
+    b.h.answer(|_, _| Some(json!("overwrite")));
+    std::fs::write(&copy, "five\n").unwrap();
+    b.until("the overwrite", |_| std::fs::read(&target).unwrap() == b"five\n").await;
+    b.becomes(&id, "uploaded").await;
+    assert_eq!(std::fs::read(&target).unwrap(), b"five\n");
+
+    /* Emptied: asked before the server file is emptied. */
+    b.h.answer(|kind, _| {
+        assert_eq!(kind, "edit-empty");
+        Some(json!(false))
+    });
+    std::fs::write(&copy, "").unwrap();
+    assert!(b.becomes(&id, "not-uploaded").await.starts_with("The file is empty"));
+    assert_eq!(std::fs::read(&target).unwrap(), b"five\n");
+
+    /* Stopping with changes needs the word, and then the copy goes to the Trash. */
+    let stopped = b.h.ok("edit:stop", json!([id, false])).await;
+    assert_eq!(stopped["removed"], false);
+    assert!(copy.exists());
+    assert_eq!(b.h.ok("edit:stop", json!([id, true])).await["removed"], true);
+    assert!(!copy.exists() && b.h.host.home.join(".trash").join(&id).is_dir());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cannot_be_edited_and_what_is_left_over() {
+    need_sshd!();
+    let b = Bench::new("e2").await;
+    b.harmless_editor();
+    b.h.ok("edit:set-default", json!(["choose"])).await;
+    std::fs::File::create(b.there.join("huge")).unwrap().set_len(101 << 20).unwrap();
+    b.sshd.own(&b.there.join("huge"));
+    let err = b.h.call("edit:open", json!([b.tab, b.remote(), "huge", "default"])).await.unwrap_err();
+    assert!(err.contains("files over 100 MB cannot be edited"), "{err}");
+    let err = b.h.call("edit:open", json!([b.tab, b.sshd.home.to_str().unwrap(), "there", "default"])).await.unwrap_err();
+    assert_eq!(err, "Only regular files can be edited");
+    b.write_remote("bin", b"\x00\x01\x02");
+    b.h.answer(|kind, data| {
+        assert_eq!(kind, "edit-open");
+        assert_eq!(data["binary"], true);
+        Some(json!(false))
+    });
+    assert_eq!(b.h.ok("edit:open", json!([b.tab, b.remote(), "bin", "default"])).await, Value::Null);
+
+    /* Saved while the server is away: kept, said at quitting, and offered again next time. */
+    b.write_remote("draft", b"one\n");
+    let id = b.edit("draft").await;
+    let copy = b.copy_of(&id).await;
+    let before = b.h.statuses(&b.tab);
+    run("pkill", &["-KILL", "-u", &b.sshd.user]);
+    b.h.settled(&b.tab, before).await;
+    std::fs::write(&copy, "offline\n").unwrap();
+    assert!(b.becomes(&id, "not-uploaded").await.contains("Not connected"));
+    let question = b.h.app.quit_question().await.unwrap();
+    assert!(question.contains("1 edited file is not uploaded"), "{question}");
+    b.h.app.shut_down().await;
+    assert!(copy.exists(), "unuploaded changes stay");
+
+    let again = Harness::new(b.h.data.clone());
+    let list = again.ok("edit:list", json!([])).await;
+    assert_eq!(list["recovered"], 1, "{list}");
+    assert_eq!(list["edits"][0]["note"], "Left over from the last run");
+    let server = again.ok("servers:list", json!([])).await["servers"][0]["id"].as_str().unwrap().to_string();
+    let (_, status, _) = again.connect(&server).await;
+    assert_eq!(status, "connected");
+    again.ok("edit:retry", json!([list["edits"][0]["id"]])).await;
+    let start = Instant::now();
+    while std::fs::read(b.there.join("draft")).unwrap() != b"offline\n" {
+        assert!(start.elapsed() < Duration::from_secs(30), "{:?}", again.ok("edit:list", json!([])).await);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_tab_removes_uploaded_copies_and_questions_and_drops() {
+    need_sshd!();
+    let b = Bench::new("e3").await;
+    assert_eq!(b.h.app.quit_question().await.unwrap(), "Open sessions will be disconnected.");
+    b.harmless_editor();
+    b.h.ok("edit:set-default", json!(["choose"])).await;
+    b.write_remote("clean", b"x\n");
+    let id = b.edit("clean").await;
+    let copy = b.copy_of(&id).await;
+
+    /* Files the window program took from a drop: the page only says where they go. */
+    std::fs::write(b.here.join("dropped"), "from outside").unwrap();
+    b.h.app.dropped(json!({ "id": 7, "tabId": b.tab, "dir": b.remote() }), vec![b.here.join("dropped")]).await;
+    b.finished(1).await;
+    assert_eq!(std::fs::read(b.there.join("dropped")).unwrap(), b"from outside");
+    b.h.app.dropped(json!({ "id": 8, "tabId": b.tab, "dir": b.remote() }), Vec::new()).await;
+    let heard: Vec<Vec<Value>> = b.h.seen.lock().unwrap().events.iter().filter(|(c, _)| c == "drop:done").map(|(_, a)| a.clone()).collect();
+    assert_eq!(heard[0], [json!(7), Value::Null]);
+    assert_eq!(heard[1][1], "Only files and folders from this computer can be dropped here.");
+    /* Not a channel of the page. */
+    assert!(b.h.call("transfer:upload-paths", json!([b.tab, b.remote(), ["/etc/hostname"]])).await.is_err());
+
+    b.h.ok("session:close", json!([b.tab])).await;
+    assert!(!copy.exists(), "an uploaded copy goes with its tab");
+    assert_eq!(b.h.app.quit_question().await, None);
+}

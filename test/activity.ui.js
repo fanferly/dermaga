@@ -42,6 +42,33 @@ module.exports = async (ctx) => {
     assert.strictEqual(await height('#strip'), 28);
     assert.strictEqual(await strip('transfers').innerText(), 'No transfers');
     assert.ok(!(await panel().isVisible()) && !(await strip('editing').isVisible()) && !(await strip('messages').isVisible()));
+    /* The smallest window with the panel open and as tall as it gets: the brand is never behind it. */
+    const seen = (selector) => page().evaluate((sel) => {
+      const node = document.querySelector(sel);
+      const r = node.getBoundingClientRect();
+      const box = document.querySelector('#empty').getBoundingClientRect();
+      const at = (x, y) => node.contains(document.elementFromPoint(x, y));
+      return r.height > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5
+        && at(r.left + r.width / 2, r.top + 2) && at(r.left + r.width / 2, r.bottom - 2);
+    }, selector);
+    await size(900, 560);
+    await strip('transfers').click();
+    for (const localOpen of [false, true]) {
+      await page().evaluate(async (on) => { await App.save({ activityHeight: 600, localOpen: on, panelOpen: true }); App.relayout(); }, localOpen);
+      await sleep(300);
+      assert.ok(await seen('#empty .welcome-foot img'), `the Lumiera logo, This PC ${localOpen}`);
+    }
+    await page().evaluate(async () => { await App.save({ localOpen: false }); App.relayout(); });
+    await sleep(300);
+    assert.ok(await seen('#empty .welcome-foot label'), 'the check box too');
+    const gap = await page().evaluate(() => { const [box, text] = document.querySelector('#empty label.check').children; return text.getBoundingClientRect().left - box.getBoundingClientRect().right; });
+    assert.ok(Math.abs(gap - 8) < 1, `gap ${gap}`);
+    await shot('a00-welcome-panel-smallest');
+    await page().keyboard.press('Escape');
+    await page().locator('#activity-close').click().catch(() => {});
+    assert.strictEqual(await page().evaluate(() => document.querySelector('#empty').style.bottom), '');
+    await page().evaluate(async () => { await App.save({ activityHeight: 176, localOpen: false }); App.relayout(); });
+    await size(1280, 800);
     await page().evaluate(async (s) => { await window.dermaga.saveServer(s); await Sidebar.reload(); },
       { name: 'web', host: '127.0.0.1', port: server.port, username: server.user, auth: 'key', keyPath: server.key });
     await page().dblclick('#tree .row.server');
