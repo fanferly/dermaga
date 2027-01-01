@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 //! The Recycle Bin (or Trash), "show in folder" and notifications.
 
+#[cfg(target_os = "linux")]
 use std::path::Path;
 
 type Result<T> = std::result::Result<T, String>;

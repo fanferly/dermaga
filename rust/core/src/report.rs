@@ -8,8 +8,9 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
-pub const STEPS: [(&str, &str); 6] = [
+pub const STEPS: [(&str, &str); 7] = [
     ("main", "Main started"),
+    ("splash", "Splash shown"),
     ("ready", "App ready"),
     ("created", "Window created"),
     ("shown", "Window shown"),

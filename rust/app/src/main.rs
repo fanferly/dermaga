@@ -8,6 +8,8 @@
 mod drop;
 mod host;
 mod shell;
+#[cfg(windows)]
+mod splash;
 
 use dermaga_next_core::api::{App, Config, Event};
 use dermaga_next_core::report::{now_ms, process_created};
@@ -106,8 +108,15 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 fn main() {
     let marks = Arc::new(host::Marks::default());
     marks.set("main", now_ms());
-    if let Some(created) = process_created() {
+    let created = process_created();
+    if let Some(created) = created {
         marks.set("process", created);
+    }
+    #[cfg(windows)]
+    {
+        let age = std::time::Duration::from_millis(created.map_or(0, |at| now_ms().saturating_sub(at)));
+        let marks = marks.clone();
+        splash::start(age, move || marks.set("splash", now_ms()));
     }
     /* A DLL planted beside the program (the pseudo-terminal crate would load "conpty.dll"
      * from there) is not picked up. */
@@ -139,6 +148,8 @@ fn main() {
                 .on_page_load(move |_, payload| {
                     if payload.event() == PageLoadEvent::Finished {
                         loaded.set("loaded", now_ms());
+                        #[cfg(windows)]
+                        splash::done();
                     }
                 })
                 .build()?;
