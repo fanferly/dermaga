@@ -3,7 +3,7 @@
 //! The file panel of a server tab, which only looks: folders, their entries, bookmarks.
 
 use super::sessions::{Status, Tab};
-use super::{lock, object, text, App, UNAVAILABLE};
+use super::{lock, object, text, App};
 use crate::sftp::Sftp;
 use crate::ssh::Connection;
 use crate::Result;
@@ -14,7 +14,7 @@ use tokio::sync::OnceCell;
 type Kept = Arc<OnceCell<Sftp>>;
 
 /* The connection of the tab and the place its file channel is kept in. */
-fn connected(tab: &Tab) -> Result<(Arc<Connection>, Kept)> {
+pub(super) fn connected(tab: &Tab) -> Result<(Arc<Connection>, Kept)> {
     let mut state = lock(&tab.state);
     let connection = match (&state.status, &state.connection) {
         (Status::Connected, Some(c)) => c.clone(),
@@ -24,7 +24,7 @@ fn connected(tab: &Tab) -> Result<(Arc<Connection>, Kept)> {
 }
 
 /* A channel the server has closed is opened again the next time. */
-async fn forget_if_closed(tab: &Tab, kept: &Kept, sftp: &Sftp) {
+pub(super) async fn forget_if_closed(tab: &Tab, kept: &Kept, sftp: &Sftp) {
     if sftp.alive().await {
         return;
     }
@@ -77,10 +77,10 @@ impl App {
         Ok(json!({ "path": resolved, "entries": entries, "links": links }))
     }
 
-    /// What the bookmarks of a tab are kept under. The panel of this computer is not here yet.
+    /// What the bookmarks of a tab, or of this computer (a null id), are kept under.
     pub(super) fn place_key(&self, id: &Value) -> Result<String> {
         if id.is_null() {
-            return Err(UNAVAILABLE.into());
+            return Ok("@local".into());
         }
         self.tab(id)?.server_id.clone().ok_or_else(|| super::INVALID.into())
     }

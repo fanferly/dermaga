@@ -17,7 +17,8 @@ const COLUMNS: [(&str, &[&str]); 2] =
 pub const MAX_BOOKMARKS: usize = 50;
 pub const MAX_ALL_BOOKMARKS: usize = 200;
 pub const MAX_RECENT: usize = 5;
-const EDITOR_CHOICES: [&str; 9] = ["auto", "notepad++", "notepad", "gedit", "gnome-text-editor", "kate", "mousepad", "code", "custom"];
+pub(crate) const EDITOR_CHOICES: [&str; 9] =
+    ["auto", "notepad++", "notepad", "gedit", "gnome-text-editor", "kate", "mousepad", "code", "custom"];
 
 pub fn default_settings() -> Object {
     let Value::Object(map) = json!({

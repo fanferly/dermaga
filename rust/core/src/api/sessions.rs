@@ -14,7 +14,7 @@ use russh::ChannelMsg;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::task::AbortHandle;
@@ -80,6 +80,8 @@ pub(super) struct State {
     pub connection: Option<Arc<Connection>>,
     /* Opened on the first listing and kept while the connection lasts. */
     pub sftp: Option<Arc<tokio::sync::OnceCell<crate::sftp::Sftp>>>,
+    /* Whether the server runs commands, asked once for each connection. */
+    pub commands: Option<Arc<tokio::sync::OnceCell<bool>>>,
     task: Option<AbortHandle>,
     typed: Arc<AtomicBool>,
     cwd_reason: Option<&'static str>,
@@ -93,6 +95,23 @@ pub(super) struct Tab {
     pub server_id: Option<String>,
     pub shell: Option<Shell>,
     pub state: Mutex<State>,
+    /* Made when the first transfer is. */
+    pub queue: OnceLock<Arc<crate::transfers::Queue>>,
+}
+
+impl Tab {
+    /// The account the tab is for, which edits are tied to. A local terminal has none.
+    pub fn target(&self) -> Option<Value> {
+        let server = &self.server_id;
+        let state = lock(&self.state);
+        server.as_ref().map(
+            |id| json!({ "serverId": id, "host": state.server.get("host"), "port": state.server.get("port"), "username": state.username }),
+        )
+    }
+
+    pub fn connected_to(&self, target: &Value) -> bool {
+        lock(&self.state).status == Status::Connected && self.target().is_some_and(|t| crate::edit::same_target(&t, target))
+    }
 }
 
 /// The saved secrets of one server.
@@ -142,7 +161,7 @@ impl App {
         })
     }
 
-    async fn ask(self: &Arc<Self>, key: &str, kind: &'static str, data: Value) -> Value {
+    pub(super) async fn ask(self: &Arc<Self>, key: &str, kind: &'static str, data: Value) -> Value {
         let (answer, answered) = oneshot::channel();
         let id = self.next_question.fetch_add(1, Ordering::SeqCst);
         lock(&self.questions).insert(id, Question { answer, tab: key.into(), kind });
@@ -186,7 +205,7 @@ impl App {
         }
         let id = js::new_id();
         let state = State { server, cols: 80, rows: 24, ..State::default() };
-        tabs.insert(id.clone(), Arc::new(Tab { id: id.clone(), server_id, shell, state: Mutex::new(state) }));
+        tabs.insert(id.clone(), Arc::new(Tab { id: id.clone(), server_id, shell, state: Mutex::new(state), queue: Default::default() }));
         Ok(id)
     }
 
@@ -640,9 +659,20 @@ impl App {
         Ok(programs_running(runs).await.into())
     }
 
-    pub(super) async fn close_tab(&self, id: &Value) -> Result<Value> {
-        let Some(tab) = id.as_str().and_then(|id| lock(&self.tabs).remove(id)) else { return Ok(Value::Null) };
+    pub(super) async fn close_tab(self: &Arc<Self>, id: &Value) -> Result<Value> {
+        let Some(tab) = id.as_str().and_then(|id| lock(&self.tabs).get(id).cloned()) else { return Ok(Value::Null) };
+        self.stop_work(Some(&tab.id));
         self.cancel_questions(&tab.id, None);
+        /* Uploads of edited files need the connection, so they are settled first. */
+        if let Some(edits) = self.edits.get() {
+            edits.release(self.owned_by(&tab)).await;
+        }
+        if lock(&self.tabs).remove(&tab.id).is_none() {
+            return Ok(Value::Null);
+        }
+        if let Some(queue) = tab.queue.get() {
+            queue.stop_all().await;
+        }
         let runs = {
             let mut state = lock(&tab.state);
             state.generation += 1;
@@ -662,6 +692,7 @@ impl App {
     /// The page starts again: what it had open is gone.
     pub(super) fn drop_all_tabs(self: &Arc<Self>) {
         let ids: Vec<String> = lock(&self.tabs).keys().cloned().collect();
+        self.stop_work(None);
         self.end_all();
         for id in ids {
             self.cancel_questions(&id, None);
@@ -681,22 +712,49 @@ impl App {
                 state.input = None;
                 std::mem::take(&mut state.runs)
             };
+            if let Some(queue) = tab.queue.get() {
+                queue.lost();
+            }
             runs.iter().for_each(ptree::end_now);
+        }
+    }
+
+    /// Before the program ends: tabs are closed and uploaded copies of edited files removed.
+    pub async fn shut_down(self: &Arc<Self>) {
+        let ids: Vec<String> = lock(&self.tabs).keys().cloned().collect();
+        futures::future::join_all(ids.into_iter().map(|id| async move { self.close_tab(&id.into()).await })).await;
+        if let Some(edits) = self.edits.get() {
+            edits.release(|_, _| true).await;
+            edits.dispose();
         }
     }
 
     /// What quitting would cut off, in words; `None` when there is nothing to ask about.
     pub async fn quit_question(&self) -> Option<String> {
+        let unsaved = match self.edits.get() {
+            Some(edits) => edits.unsaved(|_, _| true).await,
+            None => 0,
+        };
         let tabs: Vec<Arc<Tab>> = lock(&self.tabs).values().cloned().collect();
         let connected = tabs.iter().any(|t| t.shell.is_none() && matches!(lock(&t.state).status, Status::Connecting | Status::Connected));
         let runs = tabs.iter().filter(|t| t.shell.is_some()).flat_map(|t| lock(&t.state).runs.clone()).collect();
         let programs = programs_running(runs).await;
+        let transferring = tabs.iter().any(|t| t.queue.get().is_some_and(|q| q.busy()));
+        let working = !lock(&self.operations).is_empty();
         let mut lines = Vec::new();
-        if connected {
-            lines.push("Open sessions will be disconnected.");
+        if unsaved > 0 {
+            let (are, copies) = if unsaved == 1 { (" is", "copy is") } else { ("s are", "copies are") };
+            lines.push(format!("{unsaved} edited file{are} not uploaded. The local {copies} kept and offered again next time."));
+        }
+        if transferring {
+            lines.push("File transfers are still running and will be cancelled. All sessions will be disconnected.".into());
+        } else if working {
+            lines.push("Work on files on the server is still running. All sessions will be disconnected.".into());
+        } else if connected || (unsaved > 0 || programs) && tabs.iter().any(|t| t.shell.is_none()) {
+            lines.push("Open sessions will be disconnected.".into());
         }
         if programs {
-            lines.push("Programs are still running in local terminals. They will be ended.");
+            lines.push("Programs are still running in local terminals. They will be ended.".into());
         }
         (!lines.is_empty()).then(|| lines.join("\n\n"))
     }
@@ -722,9 +780,13 @@ fn drop_connection(tab: &Tab) {
         state.input = None;
         state.flow = None;
         state.sftp = None;
+        state.commands = None;
         state.folder = None;
         state.connection.take()
     };
+    if let Some(queue) = tab.queue.get() {
+        queue.lost();
+    }
     if let Some(connection) = connection {
         tokio::spawn(async move { connection.close().await });
     }

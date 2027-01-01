@@ -3,7 +3,7 @@
 //! A private OpenSSH server on a localhost port with a throwaway user. Linux, run as root.
 #![allow(dead_code)]
 
-use dermaga_next_core::api::{App, Config, Dialog, Event, Host};
+use dermaga_next_core::api::{App, Config, Dialog, Event, Host, Pick};
 use dermaga_next_core::secrets::{sealed, Cipher};
 use dermaga_next_core::Result;
 use serde_json::{json, Value};
@@ -213,6 +213,10 @@ impl Cipher for TestCipher {
 pub struct TestHost {
     pub home: PathBuf,
     pub pick: Mutex<Option<PathBuf>>,
+    /* What a dialog for several files or folders gives. */
+    pub picks: Mutex<Vec<PathBuf>>,
+    pub revealed: Mutex<Vec<PathBuf>>,
+    pub notices: Mutex<Vec<(String, String)>>,
 }
 
 impl Host for TestHost {
@@ -235,6 +239,31 @@ impl Host for TestHost {
     fn startup_info(&self) -> Value {
         json!({ "rows": [], "text": "" })
     }
+    fn desktop_dir(&self) -> PathBuf {
+        self.home.join("Desktop")
+    }
+    fn downloads_dir(&self) -> PathBuf {
+        self.home.clone()
+    }
+    fn pick(&self, _: Dialog, _: Pick) -> Vec<PathBuf> {
+        self.picks.lock().unwrap().clone()
+    }
+    /* A folder of the test stands for the Trash. */
+    fn trash(&self, path: &Path) -> Result<()> {
+        let bin = self.home.join(".trash");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::rename(path, bin.join(path.file_name().unwrap())).map_err(|e| e.to_string())
+    }
+    fn reveal(&self, path: &Path) -> Result<()> {
+        self.revealed.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+    fn focused(&self) -> bool {
+        false
+    }
+    fn notify(&self, title: &str, body: &str) {
+        self.notices.lock().unwrap().push((title.into(), body.into()));
+    }
 }
 
 /// How the "user" answers a question; `None` leaves it open.
@@ -247,6 +276,8 @@ pub struct Seen {
     pub status: Vec<(String, String, String)>,
     pub output: HashMap<String, Vec<u8>>,
     pub ack: bool,
+    /* Every other event: the jobs of transfers, operations, edits and progress. */
+    pub events: Vec<(String, Vec<Value>)>,
 }
 
 /// The program without a window: what the page would send and receive.
@@ -266,7 +297,7 @@ pub fn trusting() -> Answer {
 impl Harness {
     pub fn new(data: PathBuf) -> Harness {
         std::fs::create_dir_all(data.join("home")).unwrap();
-        let host = Arc::new(TestHost { home: data.join("home"), pick: Default::default() });
+        let host = Arc::new(TestHost { home: data.join("home"), ..Default::default() });
         let app = App::new(Config {
             data_dir: data.join("data"),
             old_dir: None,
@@ -308,7 +339,7 @@ impl Harness {
                     }
                 }
                 Event::Json { channel: "prompt:cancel", args } => log.lock().unwrap().cancelled.push(args[0].as_u64().unwrap()),
-                _ => {}
+                Event::Json { channel, args } => log.lock().unwrap().events.push((channel.into(), args)),
             }
         }));
         Harness { app, host, seen, answer, data }

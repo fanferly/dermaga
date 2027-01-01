@@ -9,6 +9,7 @@ pub mod conpty;
 pub mod cwd;
 pub mod disk;
 pub mod edit;
+pub mod editors;
 pub mod exchange;
 pub mod exec;
 pub mod files;

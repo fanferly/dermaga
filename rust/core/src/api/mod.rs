@@ -4,10 +4,12 @@
 //! argument and answer shapes (src/main.js). The window is behind [`Host`] and the event sink,
 //! so that all of it can be tested without one.
 
+mod computer;
 mod library;
 mod panel;
 mod probe;
 mod sessions;
+mod work;
 
 use crate::files::Notify;
 use crate::hostkeys::HostKeys;
@@ -16,13 +18,15 @@ use crate::secrets::{Cipher, Secrets};
 use crate::store::{Object, Store, Undo};
 use crate::Result;
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// What the page hides, because this version cannot do it yet.
-pub const MISSING: [&str; 7] = ["transfers", "fileOps", "localPanel", "properties", "editing", "updates", "wsl"];
+pub const MISSING: [&str; 2] = ["updates", "wsl"];
 pub const UNAVAILABLE: &str = "Not available in this version yet";
 const INVALID: &str = "Invalid argument";
 
@@ -33,6 +37,14 @@ pub struct Dialog {
     pub filters: Vec<(&'static str, Vec<&'static str>)>,
 }
 
+/// What a file dialog is to give back.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Pick {
+    Files,
+    Folders,
+    Folder,
+}
+
 /// What only the window program can do.
 pub trait Host: Send + Sync {
     fn open_file(&self, dialog: Dialog) -> Option<PathBuf>;
@@ -41,6 +53,18 @@ pub trait Host: Send + Sync {
     fn clipboard_write(&self, text: &str);
     fn home_dir(&self) -> PathBuf;
     fn documents_dir(&self) -> PathBuf;
+    fn desktop_dir(&self) -> PathBuf;
+    fn downloads_dir(&self) -> PathBuf;
+    /// A dialog for several files, several folders or one folder; empty when cancelled.
+    fn pick(&self, dialog: Dialog, what: Pick) -> Vec<PathBuf>;
+    /// To the Recycle Bin or Trash, never removed for good.
+    fn trash(&self, path: &Path) -> Result<()>;
+    /// Shows a file in the file manager; nothing is opened or run.
+    fn reveal(&self, path: &Path) -> Result<()>;
+    fn focused(&self) -> bool {
+        true
+    }
+    fn notify(&self, _title: &str, _body: &str) {}
     /// `{rows: [[label, value]], text}`.
     fn startup_info(&self) -> Value;
     /// The server list is on screen.
@@ -96,6 +120,14 @@ pub struct App {
     late: Arc<Mutex<Option<Sink>>>,
     pending: Mutex<Option<Pending>>,
     moves: Mutex<Vec<(String, Undo)>>,
+    local: crate::localfs::Local,
+    operations: Mutex<BTreeMap<u64, work::Operation>>,
+    next_operation: AtomicU64,
+    /* Size and checksum requests, with the tab they belong to. */
+    jobs: Mutex<HashMap<String, (Option<String>, CancellationToken)>>,
+    edits: OnceLock<Arc<crate::edit::Edits>>,
+    recovery: tokio::sync::OnceCell<usize>,
+    notify_after: Mutex<Duration>,
 }
 
 /// The build of Windows, whose ConPTY the local terminals use. Nothing elsewhere.
@@ -159,6 +191,13 @@ impl App {
             late,
             pending: Default::default(),
             moves: Default::default(),
+            local: Default::default(),
+            operations: Default::default(),
+            next_operation: AtomicU64::new(1),
+            jobs: Default::default(),
+            edits: Default::default(),
+            recovery: Default::default(),
+            notify_after: Mutex::new(crate::alerts::LONG),
             cfg,
         }))
     }
@@ -205,6 +244,13 @@ impl App {
             "browse:open" => self.browse_open(a(0), a(1), a(2), a(3)).await,
             "browse:list" => self.browse_list(a(0), a(1)).await,
             "browse:close" => self.browse_close(a(0)),
+            c if c.starts_with("transfer:") => self.transfer(c, &args).await,
+            "files:mkdir" | "files:rename" | "files:delete" | "files:chmod" | "ops:duplicate" | "ops:move" => {
+                self.files(&channel, &args).await
+            }
+            c if c.starts_with("props:") || matches!(c, "local:info" | "local:size" | "local:hash") => self.properties(c, &args).await,
+            c if c.starts_with("local:") && c != "local:shells" => self.computer(c, &args).await,
+            c if c.starts_with("edit:") => self.editing(c, &args).await,
             _ => {
                 let app = self.clone();
                 /* Files, dialogs and key derivation may take a while. */
@@ -225,8 +271,16 @@ impl App {
                 }
             }
             "prompt:reply" => self.reply(arg(args, 0), arg(args, 1)),
+            "ops:cancel" => self.stop_operation(arg(args, 0)),
+            "props:cancel" => self.stop_job(arg(args, 0)),
+            c if c.starts_with("transfer:") => self.transfer_message(c, args),
             _ => self.terminal_message(channel, args),
         }
+    }
+
+    /// For tests: how long a batch of transfers takes before its end is announced.
+    pub fn set_notify_after(&self, after: Duration) {
+        *lock(&self.notify_after) = after;
     }
 
     pub(crate) fn info(&self) -> Value {

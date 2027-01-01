@@ -165,7 +165,9 @@ impl App {
                 for key in OWN_SETTINGS {
                     patch.shift_remove(key);
                 }
-                Ok(lock(&self.store).set_settings(&patch)?.into())
+                let saved = lock(&self.store).set_settings(&patch)?;
+                self.apply_concurrency();
+                Ok(saved.into())
             }
             "dialog:keyfile" => {
                 let picked = self.cfg.host.open_file(Dialog { title: "Select private key file", default_path: None, filters: vec![] });
@@ -186,12 +188,16 @@ impl App {
                 Ok(lock(&self.store).places(&key))
             }
             "bookmarks:add" => {
-                let folder = text(a(1), 4096)?;
+                let folder = text(a(1), 32_000)?;
                 let key = self.place_key(a(0))?;
-                if !folder.starts_with('/') {
+                let folder = if a(0).is_null() {
+                    self.local.check(folder, false)?
+                } else if folder.starts_with('/') && crate::js::len(folder) <= 4096 {
+                    folder.to_string()
+                } else {
                     return Err("Invalid folder".into());
-                }
-                done(lock(&self.store).add_bookmark(&key, folder))
+                };
+                done(lock(&self.store).add_bookmark(&key, &folder))
             }
             /* Not checked as a folder: one that is kept is only ever taken off the list. */
             "bookmarks:remove" => {
