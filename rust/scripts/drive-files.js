@@ -62,7 +62,11 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
   const call = (code, ...args) => w.run(`return (${code}).apply(null, arguments);`, ...args);
   await w.run('window.__jobs = {}; window.dermaga.onTransfers((tab, list) => { for (const j of list) window.__jobs[j.id] = j; });');
   const job = (name) => w.run('return Object.values(window.__jobs).filter((j) => j.name === arguments[0]).at(-1) || null;', name);
-  const done = (name) => w.until(`return Object.values(window.__jobs).some((j) => j.name === ${q(name)} && j.state === 'done')`, `${name} transferred`, 120000);
+  const done = (name) => w.until(`return Object.values(window.__jobs).some((j) => j.name === ${q(name)} && j.state === 'done')`, `${name} transferred`, 120000).catch(async (e) => {
+    /* What the queue says, for the log. */
+    console.log(JSON.stringify(await w.run('return Object.values(window.__jobs);')));
+    throw e;
+  });
 
   /* This PC: the second panel, on a folder of the test. */
   await p.click('#panel [data-act=local]');

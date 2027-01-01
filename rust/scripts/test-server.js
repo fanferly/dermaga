@@ -69,15 +69,15 @@ function files(sftp, tree, options) {
   });
   sftp.on('OPEN', (id, filename, flags, a) => {
     const p = clean(filename);
-    const how = utils.sftp.flagsToString(flags);
+    const { OPEN_MODE } = utils.sftp;
     let node = tree.get(p);
-    if (how.startsWith('r')) return node ? open(id, { node }) : missing(id);
-    if (node && how.includes('x')) return refused(id);
+    if (!(flags & OPEN_MODE.WRITE)) return node ? open(id, { node }) : missing(id);
+    if (node && flags & OPEN_MODE.EXCL) return refused(id);
     if (!tree.has(path.posix.dirname(p))) return missing(id);
     if (!node) {
       node = { mode: 0o100000 | ((a.mode ?? 0o644) & 0o7777), data: Buffer.alloc(0), mtime: now() };
       tree.set(p, node);
-    } else if (how.startsWith('w')) node.data = Buffer.alloc(0);
+    } else if (flags & OPEN_MODE.TRUNC) node.data = Buffer.alloc(0);
     return open(id, { node });
   });
   sftp.on('READ', (id, handle, offset, length) => {
