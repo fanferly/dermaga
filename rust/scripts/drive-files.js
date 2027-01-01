@@ -131,8 +131,8 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
 
   await part({ w, shot }, 'pause and resume', async () => {
     try {
-      /* Pause and resume. */
-      remote.slow(20);
+      /* Slow enough that the file cannot be finished before the pause is pressed. */
+      remote.slow(400);
       await call('(tab, dir, here) => { window.dermaga.uploadLocal(tab, dir, here, ["big.bin"]); }', tabId, remote.root, here);
       await w.until("return Object.values(window.__jobs).some((j) => j.name === 'big.bin' && j.state === 'active')", 'the big upload starts', 30000);
       const big = (await job('big.bin')).id;
