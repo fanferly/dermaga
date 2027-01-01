@@ -6,13 +6,15 @@ use crate::ssh::{server_text, Connection};
 use crate::{paths, Result};
 use russh_sftp::client::error::Error;
 use russh_sftp::client::RawSftpSession;
-use russh_sftp::protocol::{FileAttributes, StatusCode};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, LazyLock};
 use tokio::task::JoinSet;
 
 /// More entries than this are not read.
 pub const MAX_ENTRIES: usize = 100_000;
+/// A folder with more than this is not worked through: an answer could go on for ever.
+const MAX_WALK: usize = 1_000_000;
 const REQUEST_SECONDS: u64 = 60;
 const AT_ONCE: usize = 32;
 const S_IFMT: u32 = 0o170000;
@@ -30,9 +32,69 @@ fn explain(e: Error) -> String {
     }
 }
 
+/// What a server said no with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Code {
+    NoFile,
+    Denied,
+    Failure,
+    Unsupported,
+    Other,
+}
+
+#[derive(Debug, Clone)]
+pub struct Fail {
+    pub code: Code,
+    pub message: String,
+}
+
+impl From<Fail> for String {
+    fn from(f: Fail) -> String {
+        f.message
+    }
+}
+
+impl From<Error> for Fail {
+    fn from(e: Error) -> Fail {
+        let code = match &e {
+            Error::Status(s) => match s.status_code {
+                StatusCode::NoSuchFile => Code::NoFile,
+                StatusCode::PermissionDenied => Code::Denied,
+                StatusCode::Failure => Code::Failure,
+                StatusCode::OpUnsupported => Code::Unsupported,
+                _ => Code::Other,
+            },
+            _ => Code::Other,
+        };
+        Fail { code, message: explain(e) }
+    }
+}
+
+pub type Handle = russh_sftp::protocol::SftpHandle;
+pub type Attrs = FileAttributes;
+
+pub fn is_dir_mode(a: &Attrs) -> bool {
+    is_dir(a)
+}
+
+pub fn is_link_mode(a: &Attrs) -> bool {
+    is_link(a)
+}
+
+pub fn is_file_mode(a: &Attrs) -> bool {
+    a.permissions.is_some_and(|m| m & S_IFMT == 0o100000)
+}
+
+/// Attributes that change only what is named.
+pub fn change(mode: Option<u32>, times: Option<(u32, u32)>) -> Attrs {
+    Attrs { permissions: mode, atime: times.map(|t| t.0), mtime: times.map(|t| t.1), ..Attrs::default() }
+}
+
 #[derive(Clone)]
 pub struct Sftp {
     raw: Arc<RawSftpSession>,
+    /* The server said it has "posix-rename@openssh.com". */
+    replaces: bool,
 }
 
 fn is_dir(attrs: &FileAttributes) -> bool {
@@ -77,12 +139,162 @@ impl Sftp {
             channel.request_subsystem(true, "sftp").await.map_err(|e| fail(server_text(&e.to_string(), 200)))?;
             let raw = RawSftpSession::new(channel.into_stream());
             raw.set_timeout(REQUEST_SECONDS);
-            raw.init().await.map_err(|e| fail(explain(e)))?;
-            Ok(Sftp { raw: Arc::new(raw) })
+            let version = raw.init().await.map_err(|e| fail(explain(e)))?;
+            let replaces = version.extensions.contains_key("posix-rename@openssh.com");
+            Ok(Sftp { raw: Arc::new(raw), replaces })
         };
         tokio::time::timeout(std::time::Duration::from_secs(20), start)
             .await
             .map_err(|_| "The server did not answer the file transfer request".to_string())?
+    }
+
+    pub async fn lstat(&self, path: &str) -> std::result::Result<Attrs, Fail> {
+        Ok(self.raw.lstat(path).await?.attrs)
+    }
+
+    pub async fn stat(&self, path: &str) -> std::result::Result<Attrs, Fail> {
+        Ok(self.raw.stat(path).await?.attrs)
+    }
+
+    /// `lstat`, and nothing when there is nothing.
+    pub async fn exists(&self, path: &str) -> std::result::Result<Option<Attrs>, Fail> {
+        match self.lstat(path).await {
+            Ok(a) => Ok(Some(a)),
+            Err(e) if e.code == Code::NoFile => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub async fn fstat(&self, handle: &Handle) -> std::result::Result<Attrs, Fail> {
+        Ok(self.raw.fstat(handle.clone()).await?.attrs)
+    }
+
+    async fn open_with(&self, path: &str, flags: OpenFlags, mode: Option<u32>) -> std::result::Result<Handle, Fail> {
+        Ok(self.raw.open(path, flags, change(mode, None)).await?.handle)
+    }
+
+    pub async fn open_read(&self, path: &str) -> std::result::Result<Handle, Fail> {
+        self.open_with(path, OpenFlags::READ, None).await
+    }
+
+    /// `fresh` refuses an existing file; otherwise it is emptied and keeps owner and mode.
+    pub async fn open_write(&self, path: &str, fresh: bool, mode: Option<u32>) -> std::result::Result<Handle, Fail> {
+        let how = if fresh { OpenFlags::EXCLUDE } else { OpenFlags::TRUNCATE };
+        self.open_with(path, OpenFlags::WRITE | OpenFlags::CREATE | how, mode).await
+    }
+
+    pub async fn close(&self, handle: &Handle) -> std::result::Result<(), Fail> {
+        self.raw.close(handle.clone()).await?;
+        Ok(())
+    }
+
+    /// Some bytes from `offset`, at most `len`; none at the end of the file.
+    pub async fn read_some(&self, handle: &Handle, offset: u64, len: u32) -> std::result::Result<Vec<u8>, Fail> {
+        match self.raw.read(handle.clone(), offset, len).await {
+            Ok(data) => Ok(data.data.to_vec()),
+            Err(Error::Status(s)) if s.status_code == StatusCode::Eof => Ok(Vec::new()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Exactly `len` bytes, or `changed` when the file has become shorter.
+    pub async fn read_exact(&self, handle: &Handle, offset: u64, len: usize, changed: &str) -> std::result::Result<Vec<u8>, Fail> {
+        let mut out = Vec::with_capacity(len);
+        while out.len() < len {
+            let more = self.read_some(handle, offset + out.len() as u64, (len - out.len()) as u32).await?;
+            if more.is_empty() {
+                return Err(Fail { code: Code::Other, message: changed.into() });
+            }
+            out.extend_from_slice(&more[..more.len().min(len - out.len())]);
+        }
+        Ok(out)
+    }
+
+    pub async fn write(&self, handle: &Handle, offset: u64, data: Vec<u8>) -> std::result::Result<(), Fail> {
+        self.raw.write(handle.clone(), offset, data).await?;
+        Ok(())
+    }
+
+    pub async fn set_attrs(&self, path: &str, attrs: Attrs) -> std::result::Result<(), Fail> {
+        self.raw.setstat(path, attrs).await?;
+        Ok(())
+    }
+
+    pub async fn set_open_attrs(&self, handle: &Handle, attrs: Attrs) -> std::result::Result<(), Fail> {
+        self.raw.fsetstat(handle.clone(), attrs).await?;
+        Ok(())
+    }
+
+    pub async fn mkdir(&self, path: &str) -> std::result::Result<(), Fail> {
+        self.raw.mkdir(path, Attrs::default()).await?;
+        Ok(())
+    }
+
+    pub async fn rmdir(&self, path: &str) -> std::result::Result<(), Fail> {
+        self.raw.rmdir(path).await?;
+        Ok(())
+    }
+
+    pub async fn unlink(&self, path: &str) -> std::result::Result<(), Fail> {
+        self.raw.remove(path).await?;
+        Ok(())
+    }
+
+    /// The plain rename, which does not replace.
+    pub async fn rename(&self, from: &str, to: &str) -> std::result::Result<(), Fail> {
+        self.raw.rename(from, to).await?;
+        Ok(())
+    }
+
+    /// The rename that replaces; `Unsupported` where the server has none.
+    pub async fn replace(&self, from: &str, to: &str) -> std::result::Result<(), Fail> {
+        if !self.replaces {
+            return Err(Fail { code: Code::Unsupported, message: "The server does not support this operation".into() });
+        }
+        self.raw.posix_rename(from, to).await?;
+        Ok(())
+    }
+
+    pub async fn readlink(&self, path: &str) -> std::result::Result<String, Fail> {
+        let name = self.raw.readlink(path).await?;
+        Ok(name.files.first().map(|f| f.filename.to_string_lossy().into_owned()).unwrap_or_default())
+    }
+
+    pub async fn realpath(&self, path: &str) -> std::result::Result<String, Fail> {
+        let name = self.raw.realpath(path).await?;
+        match name.files.first() {
+            Some(first) => Ok(first.filename.to_string_lossy().into_owned()),
+            None => Err(Fail { code: Code::Other, message: "The server did not say where the folder is".into() }),
+        }
+    }
+
+    /// The names in a folder with what came with them; only plain names.
+    pub async fn read_dir(&self, dir: &str) -> std::result::Result<Vec<(String, String, Attrs)>, Fail> {
+        let handle = self.raw.opendir(dir).await?.handle;
+        let mut out = Vec::new();
+        let failure = loop {
+            match self.raw.readdir(handle.clone()).await {
+                Ok(batch) if batch.files.is_empty() => break None,
+                Ok(batch) => {
+                    for file in batch.files {
+                        let name = file.filename.to_string_lossy().into_owned();
+                        if is_entry_name(&name) && out.len() < MAX_WALK {
+                            out.push((name, file.longname, file.attrs));
+                        }
+                    }
+                    if out.len() >= MAX_WALK {
+                        break Some(Fail { code: Code::Other, message: "The folder has too many entries".into() });
+                    }
+                }
+                Err(Error::Status(s)) if s.status_code == StatusCode::Eof => break None,
+                Err(e) => break Some(e.into()),
+            }
+        };
+        let _ = self.raw.close(handle).await;
+        match failure {
+            Some(e) => Err(e),
+            None => Ok(out),
+        }
     }
 
     /// Whether the channel still answers.

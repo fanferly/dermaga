@@ -39,7 +39,7 @@ fn has_control(path: &str) -> bool {
     path.chars().any(char::is_control)
 }
 
-fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
@@ -80,6 +80,87 @@ pub fn normalize(path: &str) -> String {
         }
     }
     format!("/{}", parts.join("/"))
+}
+
+/// `path.extname`: the ".ext" of a name, not of one that starts with its only dot.
+pub fn extension(name: &str) -> &str {
+    match name.rfind('.') {
+        Some(at) if name[..at].chars().any(|c| c != '.') => &name[at..],
+        _ => "",
+    }
+}
+
+/* The names Windows keeps for devices, with or without an extension. */
+fn is_reserved(stem: &str) -> bool {
+    let s = stem.to_ascii_lowercase();
+    if matches!(s.as_str(), "con" | "prn" | "aux" | "nul" | "clock$" | "conin$" | "conout$") {
+        return true;
+    }
+    let mut digit = match s.strip_prefix("com").or_else(|| s.strip_prefix("lpt")) {
+        Some(rest) => rest.chars(),
+        None => return false,
+    };
+    matches!((digit.next(), digit.next()), (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
+}
+
+/// The first `max` UTF-16 units of `s`, as whole characters.
+fn units(s: &str, max: usize) -> &str {
+    crate::js::head(s, max)
+}
+
+/// A name of a server's file turned into one that is safe to create on Windows.
+pub fn safe_local_name(name: &str) -> String {
+    let cleaned: String = name.chars().map(|c| if c < ' ' || c == '\u{7f}' || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
+    let mut s = cleaned.trim_end_matches(['.', ' ']).to_string();
+    if s.is_empty() || s == "." || s == ".." {
+        s = "_".into();
+    }
+    if is_reserved(s.split('.').next().unwrap_or("").trim_end_matches(' ')) {
+        s.insert(0, '_');
+    }
+    if crate::js::len(&s) > 200 {
+        let ext = units(extension(&s), 20).to_string();
+        s = format!("{}{ext}", units(&s, 200 - crate::js::len(&ext)));
+    }
+    s
+}
+
+/// A single entry name as sent by a server or typed by the user.
+pub fn is_entry_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
+}
+
+pub fn join_remote(dir: &str, name: &str) -> Result<String> {
+    if !is_entry_name(name) {
+        return Err("Invalid file name".into());
+    }
+    Ok(if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") })
+}
+
+/// A remote path that may be put into a command: absolute, without control characters.
+pub fn command_path(path: &str) -> Result<&str> {
+    if !path.starts_with('/') {
+        return Err("The path must be absolute (start with /).".into());
+    }
+    if has_control(path) {
+        return Err("The path contains control characters and cannot be used.".into());
+    }
+    Ok(path)
+}
+
+/// `posix.dirname` of an absolute path.
+pub fn parent(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rfind('/') {
+        Some(0) | None => "/",
+        Some(at) => &trimmed[..at],
+    }
+}
+
+/// `posix.basename`.
+pub fn base_name(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    trimmed.rsplit('/').next().unwrap_or("")
 }
 
 #[cfg(test)]
