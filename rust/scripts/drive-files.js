@@ -59,9 +59,13 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
   fs.writeFileSync(path.join(here, 'big.bin'), Buffer.alloc(size, 7));
 
   const row = (list, name) => `[...document.querySelectorAll('${list} .file')].find((r) => r.textContent.includes(${q(name)}))`;
-  /* Only the rows in sight exist, and a low window shows few: looked for page by page. */
-  const shows = (list, name) => w.until(`if (${row(list, name)}) return true;
-    const l = document.querySelector(${q(list)});
+  /*
+   * Only the rows in sight exist, so a list is looked through page by page. A narrow window shows
+   * one of the two panels: its button is pressed first, as a user would.
+   */
+  const shows = (list, name) => w.until(`const l = document.querySelector(${q(list)});
+    if (!l.clientHeight) { document.querySelector(${q(list === '#filelist' ? '#tab-remote' : '#tab-local')}).click(); return false; }
+    if (${row(list, name)}) return true;
     l.scrollTop = l.scrollTop + l.clientHeight >= l.scrollHeight - 1 ? 0 : l.scrollTop + l.clientHeight;
     return false;`, `${name} in ${list}`);
   const tabId = await w.run('return Tabs.current().id;');
@@ -193,6 +197,7 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
     await call('(id) => window.dermaga.stopEdit(id, true)', edits.edits[0].id).catch((e) => console.log(`stop editing: ${e.message}`));
   });
 
-  await call('(tab, dir) => window.dermaga.listFiles(tab, dir)', tabId, remote.root);
-  await p.click('#panel [data-act=local]');
+  /* The next parts find the window as it was: no This PC and no panel over it. */
+  await w.run(`if (!document.querySelector('#activity').hidden) document.querySelector('#activity-close').click();
+    App.settings.localOpen = false; App.relayout(); return window.dermaga.setSettings({ localOpen: false });`);
 };

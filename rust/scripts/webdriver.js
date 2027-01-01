@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 'use strict';
 /* The few WebDriver calls the Linux scripts need, through tauri-driver. */
+const { LAYOUT } = require('./parts');
 const { spawn } = require('child_process');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -32,7 +33,7 @@ async function start(application, env = process.env, port = 4444) {
     for (;;) {
       const value = await run(script);
       if (value) return value;
-      if (Date.now() > end) throw new Error(`Timed out: ${what}`);
+      if (Date.now() > end) throw new Error(`Timed out: ${what}\n${await run(LAYOUT).catch((e) => e.message)}`);
       await sleep(50);
     }
   };

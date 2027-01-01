@@ -21,7 +21,7 @@ const path = require('path');
 const { spawn, execFileSync, spawnSync } = require('child_process');
 const { start, sleep, ROWS } = require('./webdriver');
 const filesAndMore = require('./drive-files');
-const { part, check } = require('./parts');
+const { part, check, LAYOUT } = require('./parts');
 const { pages, emptyPages, watchSplash } = require('./drive-pages');
 
 const [app, out] = process.argv.slice(2).map((p) => path.resolve(p));
@@ -59,7 +59,7 @@ async function startWindows(application) {
         throw e;
       });
       if (value) return value;
-      if (Date.now() > end) throw new Error(`Timed out: ${what}`);
+      if (Date.now() > end) throw new Error(`Timed out: ${what}\n${await run(LAYOUT).catch((e) => e.message)}`);
       await sleep(50);
     }
   };
@@ -267,6 +267,9 @@ async function resizing(w, p, shellId) {
     } else await shows(`l === 'size=${cols}x${rows}'`, `the shell sees ${cols}x${rows}`);
   };
 
+  /* Room for two terminals side by side that can still be made narrower. */
+  await w.resize(1280, 800);
+  await sleep(500);
   await open(false);
   const told = await w.run('return Tabs.current().term.options.windowsPty || null;');
   if (process.platform === 'win32') assert(told?.backend === 'conpty' && told.buildNumber > 17000, `windowsPty: ${JSON.stringify(told)}`);
@@ -319,6 +322,17 @@ async function closeTabs(w, p) {
   }
 }
 
+/*
+ * A known size, whatever the screen of the computer holds: below 1100 px only one of the two
+ * file panels is in sight, and two terminals side by side are as narrow as they get.
+ */
+async function sized(w) {
+  await w.resize(1280, 800);
+  await sleep(500);
+  console.log(`Viewport: ${await w.run('return `${innerWidth}x${innerHeight}`;')}`);
+  return w;
+}
+
 async function main() {
   fs.mkdirSync(out, { recursive: true });
   const env = await environment();
@@ -336,7 +350,7 @@ async function main() {
     const splash = windows ? watchSplash(path.join(out, '00-splash.png')) : null;
     if (splash) await splash.ready;
     const started = Date.now();
-    w = await env.start();
+    w = await sized(await env.start());
     let p = page(w);
 
     /* The first start offers what the other version has. */
@@ -467,7 +481,7 @@ async function main() {
     fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, editor: 'custom', editorPath }));
 
     /* Everything is still there, and the saved password still works. */
-    w = await env.start();
+    w = await sized(await env.start());
     p = page(w);
     await p.hasRow('server', 'renamed-here');
     await p.hasRow('folder', 'Made group');
