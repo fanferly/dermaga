@@ -478,3 +478,17 @@ impl App {
         }
     }
 }
+
+impl App {
+    /// Files dropped from outside onto the panel of a server tab. The window program takes the
+    /// paths from the system itself; `request` is what the page said about them: `{id, tabId,
+    /// dir}`. The page hears the outcome as `drop:done`.
+    pub async fn dropped(self: &Arc<Self>, request: Value, paths: Vec<PathBuf>) {
+        let outcome = if paths.is_empty() {
+            Err("Only files and folders from this computer can be dropped here.".to_string())
+        } else {
+            self.upload_paths(&request["tabId"], &request["dir"], paths).await
+        };
+        self.emit("drop:done", vec![request["id"].clone(), outcome.err().into()]);
+    }
+}

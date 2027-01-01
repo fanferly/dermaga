@@ -4,7 +4,10 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod drop;
 mod host;
+mod shell;
 
 use dermaga_next_core::api::{App, Config, Event};
 use dermaga_next_core::report::{now_ms, process_created};
@@ -45,6 +48,9 @@ async fn ipc(app: tauri::State<'_, Arc<App>>, channel: String, args: Vec<Value>)
 /* Not async: these run in the order the page sends them. */
 #[tauri::command]
 fn ipc_send(app: tauri::State<'_, Arc<App>>, channel: String, args: Vec<Value>) {
+    /* What a message starts (the next transfer, a retried one) runs beside the window. */
+    let runtime = tauri::async_runtime::handle();
+    let _inside = runtime.inner().enter();
     app.send(&channel, &args);
 }
 
@@ -70,6 +76,7 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
         let Some(detail) = core.quit_question().await else {
+            core.shut_down().await;
             let _ = window.destroy();
             return;
         };
@@ -83,10 +90,15 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             .buttons(MessageDialogButtons::OkCancelCustom("Quit".into(), "Cancel".into()))
             .parent(&window)
             .show(move |quit| {
-                ASKING.store(false, Ordering::SeqCst);
-                if quit {
-                    let _ = closing.destroy();
+                if !quit {
+                    ASKING.store(false, Ordering::SeqCst);
+                    return;
                 }
+                /* Asking stays set while the tabs close, so a second click does nothing. */
+                tauri::async_runtime::spawn(async move {
+                    core.shut_down().await;
+                    let _ = closing.destroy();
+                });
             });
     });
 }
@@ -148,8 +160,10 @@ fn main() {
                 version: app.package_info().version.to_string(),
                 cipher: secrets::system(),
                 unprotect: oldimport::system_unprotect(),
-                host: Arc::new(host::Window::new(window, marks.clone())),
+                host: Arc::new(host::Window::new(window.clone(), marks.clone())),
             })?;
+            #[cfg(windows)]
+            drop::listen(&window, core.clone())?;
             app.manage(core);
             Ok(())
         })

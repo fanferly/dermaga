@@ -27,6 +27,14 @@ use tokio_util::sync::CancellationToken;
 
 /// What the page hides, because this version cannot do it yet.
 pub const MISSING: [&str; 2] = ["updates", "wsl"];
+/* Files dragged in from a file manager are taken only where the system gives their paths. */
+fn missing() -> Vec<&'static str> {
+    let mut all = MISSING.to_vec();
+    if !cfg!(windows) {
+        all.push("drop");
+    }
+    all
+}
 pub const UNAVAILABLE: &str = "Not available in this version yet";
 const INVALID: &str = "Invalid argument";
 
@@ -296,7 +304,7 @@ impl App {
             "conpty": if cfg!(windows) { "system" } else { "" },
             "settings": store.settings(),
             "notices": *lock(&self.notices),
-            "missing": MISSING,
+            "missing": missing(),
             "oldDermaga": old,
             "oldDermagaOffer": old && store.server_count() == 0 && self.first_offer(),
         })

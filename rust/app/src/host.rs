@@ -2,11 +2,12 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 //! What needs the window or the desktop: file dialogs, the clipboard and the start times.
 
-use dermaga_next_core::api::{Dialog, Host};
+use crate::shell;
+use dermaga_next_core::api::{Dialog, Host, Pick};
 use dermaga_next_core::report::{now_ms, report, Facts};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -50,7 +51,9 @@ impl Window {
         for (name, extensions) in &dialog.filters {
             builder = builder.add_filter(*name, extensions);
         }
-        if let Some(path) = dialog.default_path {
+        if let Some(path) = dialog.default_path.as_deref().filter(|p| p.is_dir()) {
+            builder = builder.set_directory(path);
+        } else if let Some(path) = dialog.default_path {
             if let Some(folder) = path.parent().filter(|p| p.is_dir()) {
                 builder = builder.set_directory(folder);
             }
@@ -69,6 +72,42 @@ impl Host for Window {
 
     fn save_file(&self, dialog: Dialog) -> Option<PathBuf> {
         self.picker(dialog).blocking_save_file()?.into_path().ok()
+    }
+
+    fn pick(&self, dialog: Dialog, what: Pick) -> Vec<PathBuf> {
+        let picker = self.picker(dialog);
+        let picked = match what {
+            Pick::Files => picker.blocking_pick_files(),
+            Pick::Folders => picker.blocking_pick_folders(),
+            Pick::Folder => picker.blocking_pick_folder().map(|folder| vec![folder]),
+        };
+        picked.into_iter().flatten().filter_map(|p| p.into_path().ok()).collect()
+    }
+
+    fn trash(&self, path: &Path) -> Result<(), String> {
+        shell::trash(path)
+    }
+
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        shell::reveal(path)
+    }
+
+    fn desktop_dir(&self) -> PathBuf {
+        self.window.path().desktop_dir().unwrap_or_default()
+    }
+
+    fn downloads_dir(&self) -> PathBuf {
+        self.window.path().download_dir().unwrap_or_else(|_| self.home_dir())
+    }
+
+    fn focused(&self) -> bool {
+        self.window.is_focused().unwrap_or(false)
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        let window = self.window.clone();
+        let app_id = window.config().identifier.clone();
+        shell::notify(&app_id, title, body, Box::new(move || crate::show_window(window.app_handle())));
     }
 
     fn clipboard_read(&self) -> String {

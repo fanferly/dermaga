@@ -23,6 +23,17 @@
   };
   const ready = invoke('subscribe', { sink });
 
+  /* Drops that wait for their outcome. */
+  const drops = new Map();
+  let lastDrop = 0;
+  listeners.set('drop:done', [(id, error) => {
+    const waiting = drops.get(id);
+    drops.delete(id);
+    if (!waiting) return;
+    if (error) waiting.reject(new Error(error));
+    else waiting.resolve();
+  }]);
+
   const call = (channel) => (...args) => ready
     .then(() => invoke('ipc', { channel, args }))
     .catch((e) => { throw new Error(String(e)); });
@@ -103,8 +114,22 @@
     onJobProgress: listen('props:progress'),
 
     uploadDialog: call('transfer:upload-dialog'),
-    /* Files dropped from outside come with a later version. */
-    uploadDropped: () => Promise.reject(new Error('Not available in this version yet')),
+    /*
+     * The File objects of a real drop go to the program, which asks the system for their paths:
+     * the page cannot name a file of this computer.
+     */
+    uploadDropped: (tabId, remoteDir, files) => new Promise((resolve, reject) => {
+      const webview = window.chrome?.webview;
+      if (!webview?.postMessageWithAdditionalObjects) return reject(new Error('Not available in this version yet'));
+      const id = ++lastDrop;
+      drops.set(id, { resolve, reject });
+      try {
+        webview.postMessageWithAdditionalObjects({ dermagaDrop: { id, tabId, dir: remoteDir } }, Array.from(files));
+      } catch (e) {
+        drops.delete(id);
+        reject(e);
+      }
+    }),
     download: call('transfer:download'),
     cancelTransfer: send('transfer:cancel'),
     retryTransfer: send('transfer:retry'),

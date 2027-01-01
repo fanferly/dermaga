@@ -518,7 +518,7 @@ const Files = (() => {
       } else if (ready() && data?.side === 'remote') {
         const folder = data.tabId === tab.id && folderAt(e);
         if (folder) { effect = 'move'; folder.row.classList.add('drop'); }
-      } else if (ready() && App.has('transfers')) {
+      } else if (ready() && App.has('transfers') && App.has('drop')) {
         effect = 'copy';
         panel.classList.add('dropping');
       }
@@ -536,7 +536,7 @@ const Files = (() => {
       const folder = data && folderAt(e);
       if (data?.side === 'local') uploadFrom(data.dir, data.names, folder?.path);
       else if (data?.side === 'remote') { if (folder && data.tabId === tab.id) moveDropped(tab, data.dir, data.names, folder.path); }
-      else if (isFileDrag(e) && App.has('transfers')) guard(api.uploadDropped(tab.id, tab.files.path, [...e.dataTransfer.files]));
+      else if (isFileDrag(e) && App.has('transfers') && App.has('drop')) guard(api.uploadDropped(tab.id, tab.files.path, [...e.dataTransfer.files]));
     });
   }
 

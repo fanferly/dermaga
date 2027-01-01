@@ -13,7 +13,7 @@ const vm = require('vm');
 
 /* Names the Rust version adds. */
 const EXTRA = ['importDermaga'];
-/* Answered by the page itself: it needs File objects, which come with a later version. */
+/* Not a channel: the File objects of a drop go to WebView2 itself, which alone knows their paths. */
 const LOCAL = ['uploadDropped'];
 
 const read = (file) => fs.readFileSync(path.join(__dirname, file), 'utf8');
