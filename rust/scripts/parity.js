@@ -15,7 +15,12 @@ const path = require('path');
 const { createStore, cleanServer } = require('../../src/core/store');
 const exchange = require('../../src/core/exchange');
 const importers = require('../../src/core/importers');
-const { isNetworkPath } = require('../../src/core/paths');
+const { isNetworkPath, safeLocalName, isEntryName, joinRemote } = require('../../src/core/paths');
+const { looksBinary, localName } = require('../../src/core/edit');
+const { copyName, destination } = require('../../src/core/remoteops');
+const { cleanPath, cleanName, entryName, isHiddenName } = require('../../src/core/localfs');
+const { notificationText } = require('../../src/core/notify');
+const { parseRegValue } = require('../../src/core/editors');
 const { CWD_COMMAND } = require('../../src/core/cwd');
 
 const attempt = (work) => {
@@ -217,6 +222,43 @@ for (const item of [server({ auth: 'key', keyPath: 'C:\\k', legacyAlgorithms: tr
   for (const allow of [true, false]) for (const platform of ['win32', 'linux']) restrict.push({ item, allow, platform, out: importers.restrictImport(item, allow, platform) });
 }
 
+/* ---------- files: names, paths and limits ---------- */
+const names = [
+  'a.txt', '', '.', '..', '...', 'a.', 'a ', ' a', '.hidden', 'CON', 'con.txt', 'nul .a', 'COM1', 'com10', 'LPT9.x', 'aux.', 'a<b>c:d"e|f?g*h', 'a/b', 'a\\b', 'a\u0001b', 'a\u007f',
+  'héllo ✓.bin', 'tab\there', 'ntuser.dat', 'desktop.ini', '$Recycle.Bin', 'AppData', 'Cookies', 'Thumbs.db', long(199), long(201), `${long(210)}.extension`, `x.${long(260)}`, long(256), long(255), long(130, '😀'), `${long(119)}.tar.gz`,
+];
+const localPaths = [
+  '', '/', '/a/b/', '/a/../b', '/a/./b//c', 'a/b', '..', '~/x', 'C:', 'C:\\', 'c:\\a\\..\\b\\', 'C:a', 'C:/x/y', '\\a', '\\\\host', '\\\\host\\share', '\\\\host\\share\\a\\..\\..\\x',
+  '//host/share/', '\\\\?\\C:\\x', '\\\\.\\pipe\\x', '\\??\\C:\\x', 'C:\\a\u0001', 'C:\\a. ', 'C:\\CON', long(32001),
+];
+const destinations = ['', 'a', '/', '/a/', '/a//b/../c/', '/a/./b', '/..', '/a\nb', '/a b', `/${long(5000)}`];
+const heads = [[], [0], [0xff, 0xfe, 0, 0], [0xfe, 0xff, 0, 0], [65, 66], [65, 0, 66]];
+const registry = ['', '    (Default)    REG_SZ    C:\\Tools\\notepad++.exe\r\n', '    (Standaard)    REG_EXPAND_SZ    "C:\\A B\\notepad++.exe"  ', '    x    REG_DWORD    0x1', 'REG_SZ    unindented'];
+const batches = [
+  { done: ['a'], failed: [] }, { done: [], failed: ['a'] }, { done: ['a', 'b'], failed: [] }, { done: ['a'], failed: ['b', 'c'] }, { done: [], failed: ['a', 'b'] },
+  { done: [`${long(100)}<&>`], failed: [] }, { done: ['line\nbreak \u202eturned'], failed: [] },
+];
+const platforms = ['win32', 'linux'];
+const each = (work) => (input) => platforms.map((p) => attempt(() => work(input, p)));
+const filesCases = () => ({
+  names: names.map((name) => ({
+    name,
+    safe: safeLocalName(name),
+    local: localName(`/srv/${name}`),
+    entry: isEntryName(name),
+    copies: [[false, 1], [false, 2], [true, 1]].map(([dir, n]) => copyName(name, dir, n)),
+    join: attempt(() => joinRemote('/srv', name)),
+    clean: each(cleanName)(name),
+    listed: each(entryName)(name),
+    hidden: platforms.map((p) => [isHiddenName(name, p), isHiddenName(name, p, true)]),
+  })),
+  paths: localPaths.map((input) => ({ input, clean: each(cleanPath)(input) })),
+  destinations: destinations.map((input) => ({ input, ...attempt(() => destination(input)) })),
+  binary: heads.map((head) => ({ head, binary: looksBinary(Buffer.from(head)) })),
+  registry: registry.map((text) => ({ text, value: parseRegValue(text) })),
+  notices: batches.flatMap((batch) => [false, true].map((markup) => ({ ...batch, markup, ...notificationText(batch, 'My <server> & co', { markup }) }))),
+});
+
 async function build() {
   const exports = {
     data,
@@ -238,6 +280,7 @@ async function build() {
     cwdCommand: CWD_COMMAND,
     network: paths.map((p) => ({ path: p, win32: isNetworkPath(p, 'win32'), linux: isNetworkPath(p, 'linux') })),
     restrict,
+    files: filesCases(),
   };
 }
 

@@ -85,7 +85,7 @@ pub fn normalize(path: &str) -> String {
 /// `path.extname`: the ".ext" of a name, not of one that starts with its only dot.
 pub fn extension(name: &str) -> &str {
     match name.rfind('.') {
-        Some(at) if name[..at].chars().any(|c| c != '.') => &name[at..],
+        Some(at) if at > 0 && name != ".." => &name[at..],
         _ => "",
     }
 }

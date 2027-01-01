@@ -276,3 +276,44 @@ fn other_programs_are_read_alike() {
 fn the_folder_query_is_the_same_command() {
     assert_eq!(dermaga_next_core::cwd::command(), fixtures()["cwdCommand"].as_str().unwrap());
 }
+
+#[test]
+fn names_paths_and_limits_are_alike() {
+    use dermaga_next_core::{alerts, edit, editors, localfs, remoteops};
+    let files = &fixtures()["files"];
+    let text = |v: &Value| v.as_str().unwrap().to_string();
+    let both = |work: &dyn Fn(bool) -> Result<Value, String>| json!([outcome(work(true)), outcome(work(false))]);
+    let wanted = |v: &Value| Value::from(list(v).iter().map(expected).collect::<Vec<_>>());
+    for case in list(&files["names"]) {
+        let name = case["name"].as_str().unwrap();
+        assert_eq!(paths::safe_local_name(name), text(&case["safe"]), "safe {name:?}");
+        assert_eq!(edit::local_name(&format!("/srv/{name}")), text(&case["local"]), "local {name:?}");
+        assert_eq!(paths::is_entry_name(name), case["entry"] == true, "entry {name:?}");
+        let copies: Vec<String> = [(false, 1), (false, 2), (true, 1)].map(|(dir, n)| remoteops::copy_name(name, dir, n)).into();
+        assert_eq!(json!(copies), case["copies"], "copies of {name:?}");
+        assert_eq!(outcome(paths::join_remote("/srv", name).map(Value::from)), expected(&case["join"]), "join {name:?}");
+        assert_eq!(both(&|w| localfs::clean_name(name, w).map(Value::from)), wanted(&case["clean"]), "new name {name:?}");
+        assert_eq!(both(&|w| localfs::entry_name(name, w).map(Value::from)), wanted(&case["listed"]), "listed name {name:?}");
+        let hidden = [true, false].map(|w| [localfs::is_hidden_name(name, w, false), localfs::is_hidden_name(name, w, true)]);
+        assert_eq!(json!(hidden), case["hidden"], "hidden {name:?}");
+    }
+    for case in list(&files["paths"]) {
+        let input = case["input"].as_str().unwrap();
+        assert_eq!(both(&|w| localfs::clean_path(input, w).map(Value::from)), wanted(&case["clean"]), "path {input:?}");
+    }
+    for case in list(&files["destinations"]) {
+        let input = case["input"].as_str().unwrap();
+        assert_eq!(outcome(remoteops::destination(input).map(Value::from)), expected(case), "destination {input:?}");
+    }
+    for case in list(&files["binary"]) {
+        let head: Vec<u8> = list(&case["head"]).iter().map(|b| b.as_u64().unwrap() as u8).collect();
+        assert_eq!(edit::looks_binary(&head), case["binary"] == true, "{head:?}");
+    }
+    for case in list(&files["registry"]) {
+        assert_eq!(json!(editors::parse_reg_value(case["text"].as_str().unwrap())), case["value"], "{case}");
+    }
+    for case in list(&files["notices"]) {
+        let (title, body) = alerts::text(&strings(&case["done"]), &strings(&case["failed"]), "My <server> & co", case["markup"] == true);
+        assert_eq!((title, body), (text(&case["title"]), text(&case["body"])), "{case}");
+    }
+}
