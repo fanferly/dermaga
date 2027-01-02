@@ -9,7 +9,7 @@ use crate::alerts::{self, Watch};
 use crate::bulk::{self, Modes};
 use crate::remoteops::{self, Work};
 use crate::server::Server;
-use crate::transfers::{Options, Provider, Queue};
+use crate::transfers::{Chosen, Here, Options, Provider, Queue, Source};
 use crate::{paths, Result};
 use serde_json::{json, Value};
 use std::future::Future;
@@ -93,6 +93,10 @@ pub(super) fn remote_dir(v: &Value) -> Result<&str> {
     Ok(dir)
 }
 
+fn name_of(tab: &Tab) -> String {
+    lock(&tab.state).server.get("name").and_then(Value::as_str).unwrap_or("").to_string()
+}
+
 /// The file channel of a tab, opened if needed.
 pub(super) async fn server_of(tab: &Tab) -> Result<Server> {
     let (connection, kept) = connected(tab)?;
@@ -127,7 +131,21 @@ impl App {
             })
         });
         let weak = Arc::downgrade(self);
-        let (id, name) = (tab.id.clone(), lock(&tab.state).server.get("name").and_then(Value::as_str).unwrap_or("").to_string());
+        let (id, name) = (tab.id.clone(), name_of(tab));
+        let cut = Arc::downgrade(tab);
+        let here =
+            Here { name: name.clone(), cut: Arc::new(move || cut.upgrade().map_or_else(Default::default, |t| lock(&t.state).cut.clone())) };
+        let others = Arc::downgrade(self);
+        let source: Source = Arc::new(move |from: String| {
+            let others = others.clone();
+            Box::pin(async move {
+                let tab =
+                    others.upgrade().and_then(|app| lock(&app.tabs).get(&from).cloned()).ok_or("The tab the files come from is closed")?;
+                let cut = lock(&tab.state).cut.clone();
+                let server = server_of(&tab).await.map_err(|e| format!("{}: {e}", name_of(&tab)))?;
+                Ok((server.sftp, cut))
+            })
+        });
         let watch = Mutex::new(Watch::default());
         let updates = Arc::new(move |jobs: Vec<Value>, busy: bool| {
             let Some(app) = weak.upgrade() else { return };
@@ -141,7 +159,7 @@ impl App {
         let keep_dates =
             Arc::new(move || weak.upgrade().is_none_or(|app| lock(&app.store).settings().get("keepDates") != Some(&Value::Bool(false))));
         let concurrency = lock(&self.store).settings().get("concurrency").and_then(Value::as_f64).unwrap_or(2.0) as usize;
-        Queue::new(Options { sftp, updates, keep_dates, concurrency })
+        Queue::new(Options { sftp, here, source, updates, keep_dates, concurrency })
     }
 
     /// Tells what has ended with a notification of the system, when the window is not in front.
@@ -239,6 +257,21 @@ impl App {
                 }
                 let (dir, list) = (remote_dir(a(1))?, names(a(2))?);
                 self.queue(&tab)?.add_downloads(dir, list, std::path::Path::new(&target), self.prompter(&tab.id)).await?;
+            }
+            /* From one server tab to another: a folder and names of entries on each side. */
+            "transfer:copy" => {
+                let (tab, from) = (self.tab(a(0))?, self.tab(a(2))?);
+                let (to, dir, names) = (remote_dir(a(1))?, remote_dir(a(3))?.to_string(), names(a(4))?);
+                let queue = self.queue(&tab)?;
+                if from.shell.is_some() {
+                    return Err(INVALID.into());
+                }
+                /* Both must be connected now: nothing is queued for one that is not. */
+                connected(&tab)?;
+                connected(&from)?;
+                let same_server = from.target().is_some_and(|t| tab.connected_to(&t));
+                let chosen = Chosen { tab: from.id.clone(), server: name_of(&from), dir, names, same_server };
+                queue.add_copies(chosen, to, self.prompter(&tab.id)).await?;
             }
             /* The folder a download went to. The page names a transfer, never a path. */
             "transfer:reveal" => {

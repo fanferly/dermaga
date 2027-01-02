@@ -144,6 +144,7 @@
 
     uploadLocal: call('transfer:upload-local'),
     downloadLocal: call('transfer:download-local'),
+    copyFiles: call('transfer:copy'),
     localRoots: call('local:roots'),
     listLocal: call('local:list'),
     makeLocalFolder: call('local:mkdir'),

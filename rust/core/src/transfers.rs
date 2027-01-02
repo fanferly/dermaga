@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lumiera (fanferly)
-//! The transfer queue of one server tab, as `src/core/transfers.js`.
+//! The transfer queue of one server tab, as `src/core/transfers.js`. Beside uploads and
+//! downloads it copies from the server of another tab into its own (`copy.rs`).
 
 use crate::disk::{self, away};
 use crate::pipeline::{pipeline, Ended, Gate};
@@ -32,6 +33,10 @@ pub type Updates = Arc<dyn Fn(Vec<Value>, bool) + Send + Sync>;
 
 pub struct Options {
     pub sftp: Provider,
+    /// The tab of this queue, as a server of copies.
+    pub here: Here,
+    /// Another tab, as the source of a copy.
+    pub source: Source,
     pub updates: Updates,
     /// Whether copies take the dates of their source.
     pub keep_dates: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -62,9 +67,10 @@ impl Meter {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Dir {
+pub(crate) enum Dir {
     Up,
     Down,
+    Copy,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -100,13 +106,23 @@ impl Kind {
 
 /* What is to be moved. The local side is kept as a path, so that any name survives. */
 #[derive(Clone)]
-struct Item {
-    dir: Dir,
-    name: String,
-    /* Uploading: src is local and dst remote; downloading: the other way round. */
-    local: PathBuf,
-    remote: String,
-    size: u64,
+pub(crate) struct Item {
+    pub dir: Dir,
+    pub name: String,
+    /* Uploading: src is local and dst remote; downloading: the other way round. A copy has
+     * no file on this computer: it comes from `from` and goes to `remote`. */
+    pub local: PathBuf,
+    pub remote: String,
+    pub size: u64,
+    pub from: Option<Origin>,
+}
+
+/* Where a copy comes from: the tab, what its server is called and the path there. */
+#[derive(Clone)]
+pub(crate) struct Origin {
+    pub tab: String,
+    pub server: String,
+    pub path: String,
 }
 
 struct Job {
@@ -171,7 +187,7 @@ struct Plan {
 
 impl Plan {
     fn note(&mut self, dir: Dir, local: &Path, remote: &str, name: String, state: Kind, error: impl Into<String>) {
-        let item = Item { dir, name, local: local.into(), remote: remote.into(), size: 0 };
+        let item = Item { dir, name, local: local.into(), remote: remote.into(), size: 0, from: None };
         self.notes.push(Noted { item, state, error: error.into() });
     }
 }
@@ -296,13 +312,20 @@ impl Queue {
     fn snapshot(id: u64, job: &Job) -> Value {
         let local = job.item.local.to_string_lossy();
         let (dir, src, dst) = match job.item.dir {
+            Dir::Copy => ("copy", "", job.item.remote.as_str()),
             Dir::Up => ("up", local.as_ref(), job.item.remote.as_str()),
             Dir::Down => ("down", job.item.remote.as_str(), local.as_ref()),
         };
-        json!({
+        let mut view = json!({
             "id": id, "dir": dir, "name": job.item.name, "size": job.item.size, "done": job.done,
             "state": job.state.name(), "error": job.error, "speed": job.speed, "src": src, "dst": dst,
-        })
+        });
+        if let Some(from) = &job.item.from {
+            view["src"] = from.path.as_str().into();
+            view["from"] = from.server.as_str().into();
+            view["fromTab"] = from.tab.as_str().into();
+        }
+        view
     }
 
     pub fn busy(&self) -> bool {
@@ -398,7 +421,7 @@ impl Queue {
                 Some(overwrite) => overwrite,
                 None => {
                     let path = match file.item.dir {
-                        Dir::Up => file.item.remote.clone(),
+                        Dir::Up | Dir::Copy => file.item.remote.clone(),
                         Dir::Down => file.item.local.to_string_lossy().into_owned(),
                     };
                     let answer = ask("conflict", json!({ "name": file.item.name, "path": path, "info": info })).await;
@@ -512,7 +535,7 @@ impl Queue {
                 return plan.note(Dir::Up, &src, &dst, name, Kind::Failed, "A folder with this name already exists on the server");
             }
             let conflict = there.map(|a| info((st.len(), disk::modified(&st)), (a.size.unwrap_or(0), a.mtime.unwrap_or(0).into())));
-            let item = Item { dir: Dir::Up, name: paths::base_name(&dst).to_string(), local: src, remote: dst, size: st.len() };
+            let item = Item { dir: Dir::Up, name: paths::base_name(&dst).to_string(), local: src, remote: dst, size: st.len(), from: None };
             plan.files.push(Planned { item, conflict, link, skip: None, overwrite: false });
         })
     }
@@ -616,7 +639,7 @@ impl Queue {
             }
             let size = st.size.unwrap_or(0);
             let conflict = there.map(|m| info((size, st.mtime.unwrap_or(0).into()), (m.len(), disk::modified(&m))));
-            let item = Item { dir: Dir::Down, name: local_name, local: dst, remote: src, size };
+            let item = Item { dir: Dir::Down, name: local_name, local: dst, remote: src, size, from: None };
             plan.files.push(Planned { item, conflict, link, skip: None, overwrite: false });
         })
     }
@@ -746,6 +769,7 @@ impl Queue {
                 Ok(sftp) => match item.dir {
                     Dir::Up => self.upload(&sftp, id, &item).await,
                     Dir::Down => self.download(&sftp, id, &item).await,
+                    Dir::Copy => self.copy(&sftp, id, &item).await,
                 },
             };
             let mut state = self.lock();
@@ -1077,7 +1101,8 @@ impl Queue {
         {
             let mut state = self.lock();
             let Some(job) = state.jobs.get_mut(&id) else { return };
-            let named = !job.item.local.as_os_str().is_empty() && !job.item.remote.is_empty();
+            let from_somewhere = job.item.from.is_some() || !job.item.local.as_os_str().is_empty();
+            let named = from_somewhere && !job.item.remote.is_empty();
             if !named || job.started || !matches!(job.state, Kind::Failed | Kind::Cancelled | Kind::Incomplete) {
                 return;
             }
@@ -1121,6 +1146,9 @@ impl Queue {
         self.flush();
     }
 }
+
+mod copy;
+pub use copy::{Chosen, Here, Source};
 
 fn ended(e: Ended<Failure>) -> Failure {
     match e {

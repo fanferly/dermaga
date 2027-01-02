@@ -82,6 +82,8 @@ pub(super) struct State {
     pub sftp: Option<Arc<tokio::sync::OnceCell<crate::sftp::Sftp>>>,
     /* Whether the server runs commands, asked once for each connection. */
     pub commands: Option<Arc<tokio::sync::OnceCell<bool>>>,
+    /// Cancelled when the connection ends.
+    pub cut: tokio_util::sync::CancellationToken,
     task: Option<AbortHandle>,
     typed: Arc<AtomicBool>,
     cwd_reason: Option<&'static str>,
@@ -723,6 +725,7 @@ impl App {
                     task.abort();
                 }
                 state.input = None;
+                std::mem::take(&mut state.cut).cancel();
                 std::mem::take(&mut state.runs)
             };
             if let Some(queue) = tab.queue.get() {
@@ -794,6 +797,8 @@ fn drop_connection(tab: &Tab) {
         let mut state = lock(&tab.state);
         state.input = None;
         state.flow = None;
+        /* Whoever reads from or writes to this connection from another tab stops. */
+        std::mem::take(&mut state.cut).cancel();
         state.sftp = None;
         state.commands = None;
         state.folder = None;
