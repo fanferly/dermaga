@@ -135,6 +135,7 @@ impl Sftp {
     pub async fn open(connection: &Connection) -> Result<Sftp> {
         let fail = |e: String| format!("File access (SFTP) is not available: {e}");
         let start = async {
+            drop(connection.asking.lock().await);
             let channel = connection.handle.channel_open_session().await.map_err(|e| fail(server_text(&e.to_string(), 200)))?;
             channel.request_subsystem(true, "sftp").await.map_err(|e| fail(server_text(&e.to_string(), 200)))?;
             let raw = RawSftpSession::new(channel.into_stream());

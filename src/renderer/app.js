@@ -277,7 +277,7 @@ App.save = async (patch) => {
     const box = anchor.getBoundingClientRect();
     const pinned = App.settings.pinLocal;
     popupMenu(box.left, box.bottom + 4, [
-      ...found.shells.map((s) => ({ label: s.name, key: s.id === found.default ? 'Ctrl+Shift+T' : '', run: () => Tabs.openLocal(s.id) })),
+      ...found.shells.map((s) => ({ label: s.name, icon: Systems.badge(Systems.here(s)), key: s.id === found.default ? 'Ctrl+Shift+T' : '', run: () => Tabs.openLocal(s.id) })),
       ...(found.shells.length ? [null] : []),
       { label: 'Add server…', run: () => Sidebar.edit(null) },
       { label: pinned ? 'Unpin This PC from the sidebar' : 'Pin This PC to the sidebar', run: () => guard(App.pinLocal(!pinned)) },
@@ -657,6 +657,14 @@ App.save = async (patch) => {
 
   async function start() {
     api.onStatus(Tabs.setStatus);
+    /* Only a program that can ask a server which system it runs says this. */
+    api.onSystem?.(({ serverId, kind, name }) => {
+      if (!Systems.found(serverId, kind, name)) return;
+      Sidebar.render();
+      Tabs.render();
+      Tabs.renderEmpty();
+      Files.renderHead();
+    });
     api.onData(Tabs.data);
     api.onTransfers(Transfers.update);
     api.onPrompt(showPrompt);

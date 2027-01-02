@@ -145,6 +145,7 @@ pub struct Handler {
     waiting: Arc<AtomicBool>,
     refusal: Arc<Mutex<Option<Failure>>>,
     ended: Arc<Mutex<Option<String>>>,
+    banner: Arc<Mutex<String>>,
     legacy: bool,
 }
 
@@ -188,6 +189,16 @@ impl client::Handler for Handler {
             return self.refuse(Failure::error(e));
         }
         Ok(true)
+    }
+
+    async fn kex_done(
+        &mut self,
+        _secret: Option<&[u8]>,
+        _names: &russh::Names,
+        session: &mut client::Session,
+    ) -> std::result::Result<(), Self::Error> {
+        *self.banner.lock().unwrap() = server_text(&String::from_utf8_lossy(session.remote_sshid()), 200);
+        Ok(())
     }
 
     async fn disconnected(&mut self, reason: client::DisconnectReason<Self::Error>) -> std::result::Result<(), Self::Error> {
@@ -235,9 +246,18 @@ pub struct Connection {
     pub handle: client::Handle<Handler>,
     /// Why the connection ended, once it has.
     pub ended: Arc<Mutex<Option<String>>>,
+    banner: Arc<Mutex<String>>,
+    /// Held while the program asks the server something of its own, so that a server with
+    /// few channels to give is not asked for file access at the same moment.
+    pub asking: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Connection {
+    /// What the server calls itself while connecting, such as "SSH-2.0-OpenSSH_9.6".
+    pub fn banner(&self) -> String {
+        self.banner.lock().unwrap().clone()
+    }
+
     pub async fn close(&self) {
         let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "", "").await;
     }
@@ -270,6 +290,7 @@ async fn sign_in(
     if legacy {
         config.gex = client::GexParams::new(2048, 3072, 8192).map_err(failed)?;
     }
+    let banner: Arc<Mutex<String>> = Default::default();
     let handler = Handler {
         host: attempt.host.into(),
         port: attempt.port,
@@ -279,6 +300,7 @@ async fn sign_in(
         waiting: waiting.clone(),
         refusal,
         ended: ended.clone(),
+        banner: banner.clone(),
         legacy,
     };
     let addresses: Vec<_> =
@@ -290,7 +312,7 @@ async fn sign_in(
     let _ = socket.set_nodelay(true);
     let mut handle = client::connect_stream(Arc::new(config), socket, handler).await.map_err(failed)?;
     authenticate(&mut handle, attempt, &waiting).await?;
-    Ok(Connection { handle, ended })
+    Ok(Connection { handle, ended, banner, asking: Default::default() })
 }
 
 async fn authenticate(

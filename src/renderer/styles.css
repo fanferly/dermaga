@@ -110,6 +110,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .rail-mark sup { font-size: 9px; margin-left: 1px; }
 .rail-mark .connected-dot { position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; }
 .connected-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #5fd38a; }
+/* The picture of a system; a status dot sits on its lower right corner, cut out of it. */
+.sys { position: relative; display: flex; flex: none; }
+.sys-svg { flex: none; }
+.sys .connected-dot, .sys .state { position: absolute; right: -3px; bottom: -2px; }
+.sys .connected-dot { box-shadow: 0 0 0 2px var(--surface); }
 
 /* The colours of groups. */
 [data-color=orange] { --group: #F2A65A; }
@@ -182,9 +187,12 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 /* A number is all that tells two tabs apart, so the name gives way first. */
 .tab .sub.number { flex: none; }
 .tab button.icon { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: #9AA0AB; }
-.tab .state { flex: none; font-size: 11px; width: 10px; text-align: center; }
-.tab.connected .state { color: #5fd38a; }
-.tab.error .state { color: var(--rose); font-weight: 700; }
+/* The dot's sign is for tests and copying; shape and colour show it: full, ring, ring with a core. */
+.tab .state, .pane-head .state { box-sizing: border-box; width: 9px; height: 9px; overflow: hidden; font-size: 0; border-radius: 50%; border: 2px solid var(--muted); background: var(--surface); box-shadow: 0 0 0 2px var(--surface); }
+.tab.active .state { box-shadow: 0 0 0 2px var(--night); }
+.tab.connecting .state, .pane-head .state.connecting { border-color: var(--spark); border-style: dotted; }
+.tab.connected .state, .pane-head .state.connected { border: 0; background: #5fd38a; }
+.tab.error .state, .pane-head .state.error { border-color: var(--rose); background: var(--rose); }
 .tab .activity { flex: none; display: flex; }
 .tab .activity[data-kind=output] { width: 6px; height: 6px; border-radius: 50%; background: var(--spark); }
 .tab .activity[data-kind=bell] { color: #E8D05A; }
@@ -201,9 +209,7 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .term-pane.shown { display: flex; }
 .pane-head { display: none; }
 #terminals.split > .term-pane > .pane-head { display: flex; flex: none; align-items: center; gap: 7px; height: 24px; padding: 2px 10px 0; background: var(--surface); border-top: 2px solid var(--group, rgba(255,255,255,.16)); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; cursor: default; }
-.pane-head .state { font-size: 10px; }
-.pane-head .state.connected { color: #5fd38a; }
-.pane-head .state.error { color: var(--rose); }
+.pane-head .sys-svg { width: 16px; height: 16px; }
 .pane-head .label { flex: 0 1 auto; min-width: 2ch; unicode-bidi: isolate; }
 .pane-head .sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 .pane-head .head-group { margin-left: auto; padding: 0 6px; font-size: 11px; max-width: 40%; }
@@ -247,9 +253,10 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .welcome-actions { display: flex; flex-direction: column; align-items: center; max-width: 100%; }
 .welcome-actions p { margin: 0 0 12px; }
 .welcome-servers { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; width: min(520px, 100%); margin: 0 0 12px; padding: 0; list-style: none; }
-.welcome-server { display: flex; flex-direction: column; width: 100%; padding: 6px 10px; text-align: left; border-left: 3px solid var(--group, var(--line)); }
-.welcome-server strong, .welcome-server span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.welcome-server span { color: var(--muted); font-size: 12px; }
+.welcome-server { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; column-gap: 8px; width: 100%; padding: 6px 10px; text-align: left; border-left: 3px solid var(--group, var(--line)); }
+.welcome-server .sys { grid-row: span 2; }
+.welcome-server strong, .welcome-server > span:not(.sys) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.welcome-server > span:not(.sys) { color: var(--muted); font-size: 12px; }
 .welcome-foot { flex: none; display: flex; flex-direction: column; align-items: center; }
 .welcome-foot img { flex: none; }
 .welcome-foot label.check { display: flex; align-items: center; gap: 8px; }

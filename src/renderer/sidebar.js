@@ -97,14 +97,14 @@ const Sidebar = (() => {
     const groups = favorite ? [] : chain(s.folderId).reverse();
     const margin = groups.length ? 32 + (Math.min(depth, MAX_INDENT + 1) - 1) * STEP : 6;
     const path = chain(s.folderId).map((f) => f.name).reverse().join(' / ');
+    const system = Systems.of(s.id);
     const node = el('div', {
       class: `row server${favorite ? ' fav' : ''}`, role: 'treeitem', tabindex: '-1', 'data-key': favorite ? `fav:${s.id}` : s.id, 'data-id': s.id,
-      'aria-level': String(favorite ? 1 : depth + 1), title: `${address(s)}${path ? `\nGroup: ${path}` : ''}${s.note ? `\n${s.note}` : ''}`,
+      'aria-level': String(favorite ? 1 : depth + 1), title: `${address(s)}\n${system.label}${path ? `\nGroup: ${path}` : ''}${s.note ? `\n${s.note}` : ''}`,
     },
-    el('span', { class: 'kind-icon', 'aria-hidden': 'true' }, icon(s.kind === 'wsl' ? 'square-terminal' : 'server')),
+    Systems.badge(system, el('span', { class: 'connected-dot', role: 'img', 'aria-label': 'connected', title: 'Connected', hidden: true })),
     el('span', { class: 'label', text: s.name }),
-    s.kind === 'wsl' ? el('span', { class: 'kind', text: 'WSL' }) : null,
-    el('span', { class: 'connected-dot', role: 'img', 'aria-label': 'connected', title: 'Connected', hidden: true }));
+    s.kind === 'wsl' ? el('span', { class: 'kind', text: 'WSL' }) : null);
     node.style.marginLeft = `${margin}px`;
     guides(node, groups, margin);
     return node;
@@ -176,8 +176,9 @@ const Sidebar = (() => {
 
   /* "This PC": opens the local terminal used last. */
   function pinned() {
-    const node = el('div', { class: 'row pinned', role: 'treeitem', tabindex: '-1', 'data-key': 'pc', 'aria-level': '1', title: 'Local terminal on this computer' },
-      el('span', { class: 'kind-icon', 'aria-hidden': 'true' }, icon('square-terminal')), el('span', { class: 'label', text: 'This PC' }));
+    const system = Systems.here();
+    const node = el('div', { class: 'row pinned', role: 'treeitem', tabindex: '-1', 'data-key': 'pc', 'aria-level': '1', title: `Local terminal on this computer\n${system.label}` },
+      Systems.badge(system), el('span', { class: 'label', text: 'This PC' }));
     node.style.marginLeft = '6px';
     return node;
   }

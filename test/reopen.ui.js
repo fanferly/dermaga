@@ -15,7 +15,7 @@ module.exports = async (ctx) => {
   fs.writeFileSync(path.join(profile, 'servers.json'), JSON.stringify({
     version: 1,
     folders: [],
-    servers: [entry('s1', 'web-01', true), entry('s2', 'web-02', true), entry('s3', 'db-01'), entry('s4', 'app-01'), entry('s5', 'unused-01')],
+    servers: [entry('s1', 'web-01', true), entry('s2', 'web-02', true), entry('s3', 'db-01'), entry('s4', 'app-01'), entry('s5', 'unused-01'), entry('s6', 'new-01')],
   }));
 
   const listed = () => page().locator('#empty .welcome-server strong').allTextContents();
@@ -39,11 +39,11 @@ module.exports = async (ctx) => {
     await page().evaluate(() => {
       const day = 86400000;
       const at = Date.now();
-      localStorage.setItem('serverUse', JSON.stringify({ s2: { n: 5, at }, s3: { n: 3, at }, s4: { n: 9, at: at - 60 * day }, s5: { n: 1, at: at - day }, gone: { n: 9, at } }));
+      localStorage.setItem('serverUse', JSON.stringify({ s2: { n: 5, at }, s3: { n: 3, at }, s4: { n: 9, at: at - 60 * day }, s5: { n: 2, at: at - day }, s6: { n: 1, at }, gone: { n: 9, at } }));
       Tabs.renderEmpty();
     });
-    /* app-01 was used much, but months ago. */
-    assert.deepStrictEqual(await listed(), ['★ web-02, favorite', '★ web-01, favorite', 'db-01', 'unused-01', 'app-01']);
+    /* Twice a day ago is often, and comes before once just now; app-01 was used much, but months ago. */
+    assert.deepStrictEqual(await listed(), ['★ web-02, favorite', '★ web-01, favorite', 'db-01', 'unused-01', 'new-01', 'app-01']);
     assert.strictEqual(await button().count(), 0, 'no tabs of last time yet');
     await open('s4');
     const use = await page().evaluate(() => JSON.parse(localStorage.getItem('serverUse')));

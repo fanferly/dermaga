@@ -207,7 +207,7 @@ const Local = (() => {
     const s = state();
     showPath($('#local-path'), s.loaded ? s.path : '');
     row.setEnabled(true);
-    Panel.head($('#localpanel .panel-head'), { name: 'This PC', sub: windows() ? 'Windows' : 'Linux', group: null, state: null });
+    Panel.head($('#localpanel .panel-head'), { name: 'This PC', sub: windows() ? 'Windows' : 'Linux', group: null, state: null, system: Systems.here() });
     for (const b of document.querySelectorAll('#localpanel [data-local]')) {
       const act = b.dataset.local;
       b.disabled = act === 'refresh' || act === 'follow' || act === 'more' ? false : !s.loaded || (act === 'up' && !s.parent);

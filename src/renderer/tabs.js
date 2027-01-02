@@ -202,7 +202,7 @@ const Tabs = (() => {
     const message = el('span');
     const reconnect = el('button', { class: 'primary', text: shell ? 'Restart' : 'Reconnect', onclick: () => doReconnect(tabId) });
     const bar = el('div', { class: 'term-status', hidden: true }, message, reconnect);
-    const head = el('div', { class: 'pane-head' }, el('span', { class: 'state', 'aria-hidden': 'true' }), el('span', { class: 'label' }), el('span', { class: 'sub' }), el('span', { class: 'head-group' }));
+    const head = el('div', { class: 'pane-head' }, el('span', { class: 'sys' }, el('span', { class: 'state', 'aria-hidden': 'true' })), el('span', { class: 'label' }), el('span', { class: 'sub' }), el('span', { class: 'head-group' }));
     const pane = el('div', { class: 'term-pane', role: 'group', 'data-tab': tabId }, head, host, bar);
     $('#terminals').append(pane);
     const tab = { id: tabId, serverId, shell, title, term, fit, search, pane, host, bar, message, reconnect, status: 'connecting', note: '', files: null, activity: '', cwd: undefined };
@@ -355,7 +355,7 @@ const Tabs = (() => {
   function tabNode(tab) {
     const close_ = el('button', { type: 'button', class: 'icon', tabindex: '-1', title: 'Close tab (Ctrl+Shift+W)', 'aria-label': 'Close tab', onclick: () => close(tab.id) }, icon('x', 14));
     const node = el('div', { class: 'tab', role: 'tab', tabindex: '-1', 'data-id': tab.id },
-      el('span', { class: 'state', role: 'img' }),
+      el('span', { class: 'sys' }, el('span', { class: 'state', role: 'img' })),
       el('span', { class: 'activity', role: 'img', hidden: true }),
       el('span', { class: 'name' }, el('span', { class: 'label' }), el('span', { class: 'sub' })),
       close_);
@@ -509,12 +509,22 @@ const Tabs = (() => {
     if (button.firstElementChild?.dataset.name !== icon_) button.replaceChildren(icon(icon_));
   }
 
+  /* The picture in front of the status dot, drawn again only when it changes. */
+  function picture(holder, system) {
+    const before = holder.querySelector('svg');
+    if (before?.dataset.system === system.kind) return;
+    before?.remove();
+    holder.prepend(Systems.icon(system.kind));
+  }
+
   /* The head of a pane says which tab it shows, so that focus does not rest on colour. */
   function renderHead(t, label) {
     const head = t.pane.querySelector('.pane-head');
     const group = t.serverId ? Sidebar.groupOf(t.serverId) : null;
     head.querySelector('.state').textContent = STATUS[t.status][0];
     head.querySelector('.state').className = `state ${t.status}`;
+    picture(head.querySelector('.sys'), Systems.forTab(t));
+    head.querySelector('.sys').title = Systems.forTab(t).label;
     head.querySelector('.label').textContent = t.title;
     head.querySelector('.sub').textContent = t.sub;
     const tag = head.querySelector('.head-group');
@@ -649,7 +659,9 @@ const Tabs = (() => {
     else delete node.dataset.color;
     const sub = position ?? t.sub ?? '';
     t.sub = sub;
-    node.title = `${t.title} (${label})${sub ? `\n${sub}` : ''}${group ? `\nGroup: ${Panel.clean(group.name)}` : ''}`;
+    const system = Systems.forTab(t);
+    picture(node.querySelector('.sys'), system);
+    node.title = `${t.title} (${label})\n${system.label}${sub ? `\n${sub}` : ''}${group ? `\nGroup: ${Panel.clean(group.name)}` : ''}`;
     const state = node.querySelector('.state');
     if (state.textContent !== glyph) state.textContent = glyph;
     state.setAttribute('aria-label', label);
@@ -703,7 +715,8 @@ const Tabs = (() => {
     const input = el('input', { type: 'text', class: 'menu-search', placeholder: 'Search tabs', 'aria-label': 'Search tabs', spellcheck: 'false' });
     const items = order.map((id) => {
       const t = tabs.get(id);
-      return { label: t.sub ? `${t.title}  ${t.sub}` : t.title, checked: id === active, run: () => activate(id) };
+      const system = Systems.forTab(t);
+      return { label: t.sub ? `${t.title}  ${t.sub}` : t.title, checked: id === active, icon: Systems.badge(system), title: system.label, run: () => activate(id) };
     });
     /* In a narrow window the two text buttons are not in the bar. */
     const size = $('#btn-larger').getClientRects().length ? [] : [null, { label: 'Smaller terminal text', run: () => App.textSize(-1) }, { label: 'Larger terminal text', run: () => App.textSize(1) }];

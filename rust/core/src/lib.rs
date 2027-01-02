@@ -33,6 +33,7 @@ pub mod sftp;
 pub mod shells;
 pub mod ssh;
 pub mod store;
+pub mod system;
 pub mod transfers;
 
 pub type Result<T> = std::result::Result<T, String>;

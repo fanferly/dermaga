@@ -498,6 +498,40 @@ async fn the_one_web_page_the_program_opens() {
     /* Whatever the webpage passes, the address is the program's own. */
     h.ok("about:changelog", json!(["https://example.test/"])).await;
     assert_eq!(*h.host.revealed.lock().unwrap(), [std::path::PathBuf::from(dermaga_next_core::api::CHANGELOG_URL)]);
-    assert_eq!(h.ok("app:info", json!([])).await["can"], json!(["changelog"]));
+    assert_eq!(h.ok("app:info", json!([])).await["can"], json!(["changelog", "system"]));
     std::fs::remove_dir_all(data).unwrap();
+}
+
+#[tokio::test]
+async fn a_tab_that_never_connected_is_no_session_to_ask_about() {
+    let data = std::env::temp_dir().join(format!("dnext-waiting-{}", std::process::id()));
+    let h = Harness::new(data.clone());
+    let server = json!({ "name": "web-01", "host": "example.test", "username": "sam", "auth": "password" });
+    h.ok("server:save", json!([server])).await;
+    let id = h.ok("servers:list", json!([])).await["servers"][0]["id"].clone();
+    h.ok("session:open", json!([id])).await;
+    h.ok("session:open-local", json!([null])).await;
+    assert_eq!(h.app.quit_question().await, None);
+    std::fs::remove_dir_all(data).unwrap();
+}
+
+#[tokio::test]
+async fn the_system_of_a_server_is_said_after_connecting() {
+    need_sshd!();
+    let sshd = Sshd::start(Options::default());
+    let h = harness(&sshd, "sys");
+    let server = h.server(&sshd, json!({}), json!({ "password": sshd.password })).await;
+    let (tab, status, _) = h.connect(&server).await;
+    assert_eq!(status, "connected");
+    /* File access asked for at the same moment is not disturbed. */
+    h.ok("files:list", json!([tab, null])).await;
+    let said = h.wait("the system", |s| s.events.iter().find(|(c, _)| c == "session:system").map(|(_, a)| a[0].clone())).await;
+    assert_eq!(
+        (said["tabId"].as_str(), said["serverId"].as_str(), said["kind"].as_str()),
+        (Some(&*tab), Some(&*server), Some("linux")),
+        "{said}"
+    );
+    assert!(said["name"].as_str().is_some_and(|n| !n.is_empty() && n.len() <= 40), "{said}");
+    h.type_line(&tab, "echo still-$((1+1))");
+    h.output(&tab, "still-2").await;
 }

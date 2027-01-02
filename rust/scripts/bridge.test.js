@@ -12,7 +12,7 @@ const path = require('path');
 const vm = require('vm');
 
 /* Names the Rust version adds. */
-const EXTRA = ['openChangelog', 'importDermaga'];
+const EXTRA = ['openChangelog', 'onSystem', 'importDermaga'];
 /* Not a channel: the File objects of a drop go to WebView2 itself, which alone knows their paths. */
 const LOCAL = ['uploadDropped'];
 

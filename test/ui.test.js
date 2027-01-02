@@ -895,6 +895,10 @@ async function until(check, what, timeout = 20000) {
       get page() { return page; },
       get app() { return app; },
     });
+    await require('./systems.ui')({
+      step, shot, until, assert, fs, path, server, profileDir, relaunch, dialogButton,
+      get page() { return page; },
+    });
     await require('./activity.ui')({
       step, shot, size, until, sleep, sha, assert, fs, path, server, work, connected, see, type, profileDir, relaunch, dialogButton,
       get page() { return page; },

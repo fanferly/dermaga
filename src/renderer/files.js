@@ -138,10 +138,12 @@ const Files = (() => {
     const box = $('#panel .panel-head');
     if (!tab || !tab.serverId) return Panel.head(box, { name: '', sub: '', group: null, state: null });
     const s = Sidebar.server(tab.serverId);
+    const system = Systems.forTab(tab);
     const user = s?.username ? `${s.username}@` : '';
-    const sub = !s ? '' : s.kind === 'wsl' ? `${user}${s.distro} (WSL)` : `${user}${s.host}${s.port && s.port !== 22 ? `:${s.port}` : ''}`;
+    const address = !s ? '' : s.kind === 'wsl' ? `${user}${s.distro} (WSL)` : `${user}${s.host}${s.port && s.port !== 22 ? `:${s.port}` : ''}`;
+    const sub = s && s.kind !== 'wsl' && system.name ? `${address} · ${system.name}` : address;
     const state = { connected: 'Connected', connecting: 'Connecting', error: 'Connection error' }[tab.status];
-    return Panel.head(box, { name: tab.title, sub, group: Sidebar.groupOf(tab.serverId), state: state ? [tab.status, state] : ['closed', 'Disconnected'] });
+    return Panel.head(box, { name: tab.title, sub, system, group: Sidebar.groupOf(tab.serverId), state: state ? [tab.status, state] : ['closed', 'Disconnected'] });
   }
 
   function render() {

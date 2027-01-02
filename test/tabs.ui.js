@@ -44,7 +44,7 @@ module.exports = async (ctx) => {
     assert.strictEqual(await tab(1).getAttribute('data-color'), null);
     assert.strictEqual(await tab(0).evaluate((n) => getComputedStyle(n, '::before').backgroundColor), 'rgb(242, 166, 90)');
     assert.deepStrictEqual([await tab(0).evaluate((n) => getComputedStyle(n, '::before').opacity), await tab(1).evaluate((n) => getComputedStyle(n, '::before').opacity)], ['0.55', '1']);
-    assert.match(await tab(0).getAttribute('title'), /^web \(Connected\)\nGroup: Production$/);
+    assert.match(await tab(0).getAttribute('title'), /^web \(Connected\)\nSystem not known yet\nGroup: Production$/);
     assert.deepStrictEqual(await subs(), ['', '']);
     await page().evaluate(() => { window.__tabs = [...document.querySelectorAll('.tab')]; });
     await page().keyboard.press('Control+Tab');

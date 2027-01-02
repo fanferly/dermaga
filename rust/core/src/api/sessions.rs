@@ -9,7 +9,7 @@ use crate::session::{NetworkKeys, Profile, Secret};
 use crate::shells::{self, Shell};
 use crate::ssh::{Connection, Failure, Prompter};
 use crate::store::Object;
-use crate::{cwd, js, paths, ptree, Result};
+use crate::{cwd, js, paths, ptree, system, Result};
 use russh::ChannelMsg;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -381,9 +381,12 @@ impl App {
             }
             let _ = write.close().await;
         });
+        /* Taken before the window hears of the connection and asks for the files. */
+        let asking = connection.asking.clone().lock_owned().await;
         if !self.set_status(&tab, generation, Status::Connected, "") {
             return;
         }
+        self.tell_system(&tab, connection.clone(), asking);
         let (output, held) = mpsc::channel(8);
         let pumping = self.pump_output(&tab, held);
         let heard = Arc::new(Notify::new());
@@ -428,6 +431,18 @@ impl App {
         if self.set_status(&tab, generation, Status::Closed, &note) {
             drop_connection(&tab);
         }
+    }
+
+    /// Says which system the server runs, when it can be found out.
+    fn tell_system(self: &Arc<Self>, tab: &Arc<Tab>, connection: Arc<Connection>, asking: tokio::sync::OwnedMutexGuard<()>) {
+        let (app, tab) = (self.clone(), tab.clone());
+        tokio::spawn(async move {
+            let found = system::detect(&connection).await;
+            drop(asking);
+            if let Some((kind, name)) = found.filter(|_| app.is_open(&tab)) {
+                app.emit("session:system", vec![json!({ "tabId": tab.id, "serverId": tab.server_id, "kind": kind, "name": name })]);
+            }
+        });
     }
 
     /// Types the "cd" for the start folder into a new shell, unless the user got there first.
@@ -736,7 +751,9 @@ impl App {
             None => 0,
         };
         let tabs: Vec<Arc<Tab>> = lock(&self.tabs).values().cloned().collect();
-        let connected = tabs.iter().any(|t| t.shell.is_none() && matches!(lock(&t.state).status, Status::Connecting | Status::Connected));
+        /* A reopened tab that has not been asked to connect yet is no session. */
+        let server = |t: &Arc<Tab>| t.shell.is_none() && lock(&t.state).generation > 0;
+        let connected = tabs.iter().any(|t| server(t) && matches!(lock(&t.state).status, Status::Connecting | Status::Connected));
         let runs = tabs.iter().filter(|t| t.shell.is_some()).flat_map(|t| lock(&t.state).runs.clone()).collect();
         let programs = programs_running(runs).await;
         let transferring = tabs.iter().any(|t| t.queue.get().is_some_and(|q| q.busy()));
@@ -750,7 +767,7 @@ impl App {
             lines.push("File transfers are still running and will be cancelled. All sessions will be disconnected.".into());
         } else if working {
             lines.push("Work on files on the server is still running. All sessions will be disconnected.".into());
-        } else if connected || (unsaved > 0 || programs) && tabs.iter().any(|t| t.shell.is_none()) {
+        } else if connected || (unsaved > 0 || programs) && tabs.iter().any(server) {
             lines.push("Open sessions will be disconnected.".into());
         }
         if programs {

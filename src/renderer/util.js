@@ -313,7 +313,7 @@ const menus = (() => {
       else {
         const check = item.checked !== undefined;
         const button = el('button', { type: 'button', role: check ? 'menuitemcheckbox' : 'menuitem', tabindex: '-1', class: item.danger ? 'danger' : '', disabled: !!item.disabled, title: item.title },
-          check ? el('span', { class: 'tick', 'aria-hidden': 'true' }, item.checked ? icon('check', 14) : null) : item.icon || null, el('span', { class: 'menu-label', text: item.label }),
+          check ? el('span', { class: 'tick', 'aria-hidden': 'true' }, item.checked ? icon('check', 14) : null) : null, item.icon || null, el('span', { class: 'menu-label', text: item.label }),
           item.submenu ? el('span', { class: 'more', 'aria-hidden': 'true' }, icon('chevron-right', 14)) : el('kbd', { text: item.key || '' }));
         if (check) button.setAttribute('aria-checked', String(!!item.checked));
         if (item.indent) button.style.paddingLeft = `${10 + item.indent * 14}px`;

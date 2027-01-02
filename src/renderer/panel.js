@@ -10,7 +10,13 @@ const Panel = (() => {
   const UNSAFE = /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
   const clean = (text) => String(text ?? '').replace(UNSAFE, '\ufffd');
 
-  function head(box, { state, name, sub, group }) {
+  function head(box, { state, name, sub, group, system }) {
+    let picture = $('.sys', box);
+    if (picture?.firstElementChild.dataset.system !== system?.kind || picture?.title !== system?.label) {
+      picture?.remove();
+      picture = system ? Systems.badge(system) : null;
+      if (picture) $('.head-name', box).before(picture);
+    }
     const dot = $('.status-dot', box);
     dot.hidden = !state;
     dot.dataset.state = state ? state[0] : '';

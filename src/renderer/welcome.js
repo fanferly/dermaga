@@ -19,7 +19,7 @@ const Welcome = (() => {
    */
   const HALF_LIFE = 14 * 86400000;
   /* From this on a server counts as used often. */
-  const OFTEN = 2;
+  const OFTEN = 1.5;
   const MOST_KEPT = 200;
   const score = (u, now) => u.n * 0.5 ** (Math.max(0, now - u.at) / HALF_LIFE);
   const parsed = (key) => {
@@ -96,7 +96,7 @@ const Welcome = (() => {
       'data-color': group?.color || '',
       title: `Connect to ${s.name}${group ? ` (${group.name})` : ''}`,
       onclick: () => Tabs.open(s.id),
-    }, el('strong', {}, s.favorite ? el('span', { class: 'fav-star', 'aria-hidden': 'true', text: '★ ' }) : null,
+    }, Systems.badge(Systems.of(s.id)), el('strong', {}, s.favorite ? el('span', { class: 'fav-star', 'aria-hidden': 'true', text: '★ ' }) : null,
       Panel.clean(s.name), s.favorite ? el('span', { class: 'sr-only', text: ', favorite' }) : null),
     el('span', { text: Panel.clean(address) })));
   }

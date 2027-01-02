@@ -171,6 +171,7 @@
     writeClipboard: send('clipboard:write'),
 
     onStatus: listen('session:status'),
+    onSystem: listen('session:system'),
     onData: listen('session:data'),
     onTransfers: listen('transfer:update'),
     onPrompt: listen('prompt:show'),
