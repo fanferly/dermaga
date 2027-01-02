@@ -124,14 +124,15 @@ const toast = (() => {
 
   /*
    * action: {label, run}, a button such as Undo; such a message is never merged with another.
-   * key: a later message with the same key takes the place of this one and counts up.
+   * key: a later message with the same key takes the place of this one and counts up,
+   * unless the action says that the message counts for itself.
    */
   return (message, kind = 'error', action = null, key = null) => {
     if (!action?.quiet) onToast(message, kind);
-    let t = !action && toasts.find((x) => x.node.isConnected && x.kind === kind && !x.action && (key ? x.key === key : x.message === message));
+    let t = toasts.find((x) => x.node.isConnected && x.kind === kind && (key ? x.key === key : !action && !x.action && x.message === message));
     const symbol = { error: '⚠ ', ok: '✓ ' }[kind] || 'ⓘ ';
     if (t) {
-      t.count++;
+      t.count += action?.uncounted ? 0 : 1;
       clearTimeout(t.timer);
       toasts = toasts.filter((x) => x !== t);
     } else {

@@ -247,9 +247,19 @@ pub struct Connection {
     /// Why the connection ended, once it has.
     pub ended: Arc<Mutex<Option<String>>>,
     banner: Arc<Mutex<String>>,
-    /// Held while the program asks the server something of its own, so that a server with
-    /// few channels to give is not asked for file access at the same moment.
-    pub asking: Arc<tokio::sync::Mutex<()>>,
+    /// How far the first opening of file access is, so that the program's own questions come
+    /// after it: a server with few channels to give is not asked for both at once.
+    pub files: tokio::sync::watch::Sender<Files>,
+}
+
+/// See `Connection::files`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+pub enum Files {
+    #[default]
+    NotAsked,
+    Opening,
+    /// Opened, or refused.
+    Tried,
 }
 
 impl Connection {
@@ -312,7 +322,7 @@ async fn sign_in(
     let _ = socket.set_nodelay(true);
     let mut handle = client::connect_stream(Arc::new(config), socket, handler).await.map_err(failed)?;
     authenticate(&mut handle, attempt, &waiting).await?;
-    Ok(Connection { handle, ended, banner, asking: Default::default() })
+    Ok(Connection { handle, ended, banner, files: Default::default() })
 }
 
 async fn authenticate(

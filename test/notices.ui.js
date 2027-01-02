@@ -85,4 +85,29 @@ module.exports = async (ctx) => {
     await size(1280, 800);
     await shot('n4-delete-normal');
   });
+
+  await step('notices: failed saves of one server are one message; Delete on This PC stands at the right', async () => {
+    await dismiss();
+    await page().evaluate(() => {
+      const edit = (id, name, state) => ({ id, name, server: 'web-01', serverId: 's1', tabId: null, remotePath: `/x/${name}`, state, note: 'Permission denied', uploadedAt: null });
+      const all = [edit('1', 'app.conf', 'not-uploaded'), edit('2', 'db.ini', 'uploading'), edit('3', 'site.css', 'uploading')];
+      window.fail = (n) => {
+        all[n].state = 'not-uploaded';
+        Notices.edit(all[n], { ...all[n], state: 'uploading' }, all.filter((e) => e.state === 'not-uploaded'));
+      };
+      window.fail(0);
+    });
+    await toasts().filter({ hasText: 'app.conf was not uploaded to web-01: Permission denied' }).waitFor();
+    await page().evaluate(() => { window.fail(1); window.fail(2); });
+    assert.deepStrictEqual((await toasts().allInnerTexts()).map((t) => t.split('\n')[0]), ['⚠ 3 edited files were not uploaded to web-01']);
+    await shot('n5-failed-saves');
+    await dismiss();
+    await page().evaluate(() => Tabs.openLocal());
+    await page().waitForSelector('.tab.active.connected');
+    const at = (act) => page().locator(`#localpanel [data-local=${act}]`).boundingBox();
+    const bar = await page().locator('#localpanel .panel-tools').boundingBox();
+    const [more, remove] = [await at('more'), await at('delete')];
+    assert.ok(remove.x - (more.x + more.width) > 20 && bar.x + bar.width - (remove.x + remove.width) < 20, JSON.stringify({ bar, more, remove }));
+    await shot('n6-this-pc-delete');
+  });
 };

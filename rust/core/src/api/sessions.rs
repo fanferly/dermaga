@@ -381,12 +381,10 @@ impl App {
             }
             let _ = write.close().await;
         });
-        /* Taken before the window hears of the connection and asks for the files. */
-        let asking = connection.asking.clone().lock_owned().await;
         if !self.set_status(&tab, generation, Status::Connected, "") {
             return;
         }
-        self.tell_system(&tab, connection.clone(), asking);
+        self.tell_system(&tab, connection.clone());
         let (output, held) = mpsc::channel(8);
         let pumping = self.pump_output(&tab, held);
         let heard = Arc::new(Notify::new());
@@ -434,11 +432,11 @@ impl App {
     }
 
     /// Says which system the server runs, when it can be found out.
-    fn tell_system(self: &Arc<Self>, tab: &Arc<Tab>, connection: Arc<Connection>, asking: tokio::sync::OwnedMutexGuard<()>) {
+    fn tell_system(self: &Arc<Self>, tab: &Arc<Tab>, connection: Arc<Connection>) {
         let (app, tab) = (self.clone(), tab.clone());
         tokio::spawn(async move {
+            system::after_files(&connection).await;
             let found = system::detect(&connection).await;
-            drop(asking);
             if let Some((kind, name)) = found.filter(|_| app.is_open(&tab)) {
                 app.emit("session:system", vec![json!({ "tabId": tab.id, "serverId": tab.server_id, "kind": kind, "name": name })]);
             }

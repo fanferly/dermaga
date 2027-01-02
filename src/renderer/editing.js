@@ -97,7 +97,7 @@ const Editing = (() => {
     const before = new Map(edits.map((e) => [e.id, e]));
     edits = list;
     render();
-    for (const e of list) if (before.has(e.id)) Notices.edit(e, before.get(e.id));
+    for (const e of list) if (before.has(e.id)) Notices.edit(e, before.get(e.id), list);
     /* The size and time in the server panel are stale after an upload. */
     const shown = Files.current();
     const inFolder = (e) => shown && e.remotePath.slice(0, e.remotePath.lastIndexOf('/') || 1) === shown.path;

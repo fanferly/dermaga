@@ -85,8 +85,11 @@ const Notices = (() => {
     }
   }
 
-  /* An edited file, as it is now and as it was. */
-  function edit(now, before) {
+  /*
+   * An edited file, as it is now and as it was, with all the edits there are. Failed saves of
+   * one server are one message: the reason for a single file, else how many wait.
+   */
+  function edit(now, before, all) {
     const name = Panel.clean(now.name);
     const server = Panel.clean(now.server);
     if (now.uploadedAt && now.uploadedAt !== before.uploadedAt) {
@@ -95,7 +98,9 @@ const Notices = (() => {
       last(`${name} uploaded`, now.uploadedAt);
       Files.flash(now.tabId, [now.remotePath]);
     } else if (now.state === 'not-uploaded' && before.state === 'uploading') {
-      toast(`${name} was not uploaded to ${server}: ${Panel.clean(now.note)}`, 'error', { label: 'Show', run: () => Activity.show('editing') });
+      const waiting = all.filter((e) => e.state === 'not-uploaded' && e.serverId === now.serverId && e.server === now.server).length;
+      const text = waiting > 1 ? `${waiting} edited files were not uploaded to ${server}` : `${name} was not uploaded to ${server}: ${Panel.clean(now.note)}`;
+      toast(text, 'error', { label: 'Show', uncounted: true, run: () => Activity.show('editing') }, `not-uploaded:${now.serverId}:${now.server}`);
     }
   }
 

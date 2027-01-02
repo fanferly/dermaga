@@ -3,12 +3,13 @@
 //! Which system a server runs, for the picture on its tab. A fixed command on a channel of its
 //! own; anything that goes wrong means no answer, and nothing is said about it.
 
-use crate::ssh::Connection;
+use crate::ssh::{Connection, Files};
 use russh::ChannelMsg;
 use std::time::Duration;
 
 const COMMAND: &str = "uname -s; cat /etc/os-release 2>/dev/null; sw_vers 2>/dev/null";
 const WAIT: Duration = Duration::from_secs(5);
+const UNASKED: Duration = Duration::from_secs(2);
 const MAX_OUTPUT: usize = 4 * 1024;
 const MAX_NAME: usize = 40;
 /* Devices that give a connection one channel only, which is the terminal's. */
@@ -16,6 +17,16 @@ const ONE_CHANNEL: [&str; 4] = ["Cisco", "ROSSSH", "HUAWEI", "Comware"];
 
 /// `("linux" | "macos" | "windows" | "server", name)`.
 pub type System = (&'static str, String);
+
+/// File access goes first: waits until its first opening has ended, or until nobody has
+/// asked for it in `UNASKED`. File access itself never waits for this.
+pub async fn after_files(connection: &Connection) {
+    let mut files = connection.files.subscribe();
+    let asked = tokio::time::timeout(UNASKED, files.wait_for(|f| *f > Files::NotAsked)).await.is_ok();
+    if asked {
+        let _ = files.wait_for(|f| *f == Files::Tried).await;
+    }
+}
 
 pub async fn detect(connection: &Connection) -> Option<System> {
     let banner = connection.banner();

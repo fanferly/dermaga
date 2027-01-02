@@ -284,7 +284,7 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 .panel-tools .over { display: none; }
 /* Delete stands apart, at the end. */
 .tool-sep { width: 1px; height: 18px; align-self: center; background: var(--line); }
-#panel .tool-sep { margin-left: auto; }
+#panel .tool-sep, #localpanel .tool-sep { margin-left: auto; }
 .tool-sep:has(+ .over) { display: none; }
 button.link { background: none; border: 0; padding: 0; color: var(--spark); text-decoration: underline; cursor: pointer; }
 .panel-tools.tight .tool-label { display: none; }
@@ -603,7 +603,9 @@ dialog[open], .menu.pop { animation: pop-in 140ms ease-out; }
 
 
 /* Upload stands at the far end of This PC, its arrow after the word, towards the server. */
-#localpanel .panel-tools button[data-local=upload] { margin-left: auto; flex-direction: row-reverse; }
+#localpanel .panel-tools button[data-local=upload] { flex-direction: row-reverse; }
+/* Delete and its line sit against Upload at the far end; without them Upload goes there alone. */
+#localpanel .tool-sep:has(+ .over) ~ [data-local=upload] { margin-left: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

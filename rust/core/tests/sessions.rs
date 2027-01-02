@@ -535,3 +535,29 @@ async fn the_system_of_a_server_is_said_after_connecting() {
     h.type_line(&tab, "echo still-$((1+1))");
     h.output(&tab, "still-2").await;
 }
+
+/* A login shell that never answers the question about the system; everything else is bash. */
+#[tokio::test]
+async fn file_access_does_not_wait_for_a_server_that_hangs_on_the_system_question() {
+    need_sshd!();
+    let sshd = Sshd::start(Options::default());
+    let shell = sshd.dir.join("slow-shell");
+    std::fs::write(&shell, "#!/bin/bash\ncase \"$*\" in *uname*) sleep 30; exit;; esac\nexec /bin/bash \"$@\"\n").unwrap();
+    run("chmod", &["755", shell.to_str().unwrap()]);
+    run("usermod", &["-s", shell.to_str().unwrap(), &sshd.user]);
+    let h = harness(&sshd, "slow");
+    let server = h.server(&sshd, json!({}), json!({ "password": sshd.password })).await;
+    let (tab, status, _) = h.connect(&server).await;
+    assert_eq!(status, "connected");
+    let asked = std::time::Instant::now();
+    h.ok("files:list", json!([tab, null])).await;
+    assert!(asked.elapsed() < std::time::Duration::from_secs(3), "{:?}", asked.elapsed());
+    /* Also while the question hangs. */
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let (second, _, _) = h.connect(&server).await;
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    let asked = std::time::Instant::now();
+    h.ok("files:list", json!([second, null])).await;
+    assert!(asked.elapsed() < std::time::Duration::from_secs(3), "{:?}", asked.elapsed());
+    assert!(!h.seen.lock().unwrap().events.iter().any(|(c, _)| c == "session:system"));
+}

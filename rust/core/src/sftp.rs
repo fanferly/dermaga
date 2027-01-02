@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Lumiera (fanferly)
 //! Looking at the files of a server, as `src/core/files.js`: nothing here changes them.
 
-use crate::ssh::{server_text, Connection};
+use crate::ssh::{server_text, Connection, Files};
 use crate::{paths, Result};
 use russh_sftp::client::error::Error;
 use russh_sftp::client::RawSftpSession;
@@ -134,8 +134,22 @@ fn owners(longname: &str, name: &str, size: u64) -> Option<(String, String)> {
 impl Sftp {
     pub async fn open(connection: &Connection) -> Result<Sftp> {
         let fail = |e: String| format!("File access (SFTP) is not available: {e}");
+        /* Said however this ends, also when nobody waits for it any more. */
+        struct Tried<'a>(&'a Connection);
+        impl Drop for Tried<'_> {
+            fn drop(&mut self) {
+                self.0.files.send_replace(Files::Tried);
+            }
+        }
+        connection.files.send_if_modified(|state| {
+            let first = *state == Files::NotAsked;
+            if first {
+                *state = Files::Opening;
+            }
+            first
+        });
+        let _tried = Tried(connection);
         let start = async {
-            drop(connection.asking.lock().await);
             let channel = connection.handle.channel_open_session().await.map_err(|e| fail(server_text(&e.to_string(), 200)))?;
             channel.request_subsystem(true, "sftp").await.map_err(|e| fail(server_text(&e.to_string(), 200)))?;
             let raw = RawSftpSession::new(channel.into_stream());
