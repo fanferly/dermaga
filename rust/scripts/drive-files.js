@@ -201,3 +201,4 @@ module.exports = async function filesAndMore({ w, p, env, out, shot }) {
   await w.run(`if (!document.querySelector('#activity').hidden) document.querySelector('#activity-close').click();
     App.settings.localOpen = false; App.relayout(); return window.dermaga.setSettings({ localOpen: false });`);
 };
+Object.assign(module.exports, { remoteFolder, waitFor });

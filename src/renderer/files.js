@@ -134,17 +134,17 @@ const Files = (() => {
   const go = (path) => { if (tab && tab.status === 'connected') load(tab, path); };
 
   /* Whose files these are: the server, its account and its group. */
-  function renderHead() {
-    const box = $('#panel .panel-head');
-    if (!tab || !tab.serverId) return Panel.head(box, { name: '', sub: '', group: null, state: null });
-    const s = Sidebar.server(tab.serverId);
-    const system = Systems.forTab(tab);
+  function headOf(t) {
+    if (!t || !t.serverId) return { name: '', sub: '', group: null, state: null };
+    const s = Sidebar.server(t.serverId);
+    const system = Systems.forTab(t);
     const user = s?.username ? `${s.username}@` : '';
     const address = !s ? '' : s.kind === 'wsl' ? `${user}${s.distro} (WSL)` : `${user}${s.host}${s.port && s.port !== 22 ? `:${s.port}` : ''}`;
     const sub = s && s.kind !== 'wsl' && system.name ? `${address} · ${system.name}` : address;
-    const state = { connected: 'Connected', connecting: 'Connecting', error: 'Connection error' }[tab.status];
-    return Panel.head(box, { name: tab.title, sub, system, group: Sidebar.groupOf(tab.serverId), state: state ? [tab.status, state] : ['closed', 'Disconnected'] });
+    const state = { connected: 'Connected', connecting: 'Connecting', error: 'Connection error' }[t.status];
+    return { name: t.title, sub, system, group: Sidebar.groupOf(t.serverId), state: state ? [t.status, state] : ['closed', 'Disconnected'] };
   }
+  const renderHead = () => Panel.head($('#panel .panel-head'), headOf(tab));
 
   function render() {
     const ready = tab && state(tab).loaded;
@@ -251,9 +251,7 @@ const Files = (() => {
     if (result) report(verb, result);
   }
 
-  async function duplicate(items) {
-    const t = tab;
-    const dir = state(t).path;
+  async function duplicate(items, t = tab, dir = state(t).path) {
     const one = items.length === 1;
     const dest = await askPath(one ? `Duplicate ${Panel.clean(items[0].name)}` : `Duplicate ${items.length} items`,
       one ? 'New path on the server' : 'Folder on the server to copy into', one ? copySuggestion(dir, items[0]) : dir, 'Duplicate', one);
@@ -304,6 +302,16 @@ const Files = (() => {
     if (!chosen.length) return toast('Select the files or folders to download first.', 'info');
     if (!localDir) return toast('Open a folder on this computer first.', 'info');
     return guard(api.downloadLocal(tab.id, tab.files.path, chosen, localDir));
+  }
+
+  /* Across to the left panel: down to This PC, or over to the server that stands there. */
+  function across(names) {
+    const other = Local.away();
+    if (!other) return downloadTo(Local.currentPath(), names);
+    if (!tab || tab.status !== 'connected' || !tab.files?.loaded) return toast('Connect to a server first.', 'info');
+    const chosen = names || list.selection().map((e) => e.name);
+    if (!chosen.length || !other.path) return toast('Select the files or folders to copy first.', 'info');
+    return Between.send({ tab: tab.id, dir: tab.files.path }, { tab: other.tabId, dir: other.path }, chosen);
   }
 
   /* What each action needs from the program (App.info.missing). */
@@ -423,7 +431,8 @@ const Files = (() => {
       { need: 'editing', label: 'Edit', key: 'F4', disabled: !one, run: () => edit(items[0], 'default') },
       { need: 'editing', label: 'Edit with ▸', disabled: !one, run: () => Editing.editWith(x, y, (choice) => edit(items[0], choice)) },
       null,
-      ...(App.localMode() ? [{ label: 'Download to This PC', run: () => downloadTo(Local.currentPath()) }] : []),
+      ...(App.localMode() ? [{ label: Local.away() ? `Copy to ${Panel.clean(Local.away().title)}` : 'Download to This PC', run: () => across() }] : []),
+      ...Between.entries({ tab: tab.id, dir: s.path }, items),
       { need: 'transfers', label: 'Download…', run: () => act('download') },
       ...(App.localMode() ? uploadItems() : []),
       { need: 'fileOps', label: 'Duplicate…', key: 'Shift+F5', run: () => act('duplicate') },
@@ -438,6 +447,7 @@ const Files = (() => {
     ] : [
       { need: 'fileOps', label: 'New folder…', run: () => act('mkdir') },
       ...uploadItems(),
+      ...Between.entries({ tab: tab.id, dir: s.path }, items),
       { label: 'Refresh', key: 'F5', run: () => act('refresh') },
       null,
       { need: 'properties', label: 'Properties…', key: 'Alt+Enter', run: () => act('properties') },
@@ -449,6 +459,7 @@ const Files = (() => {
 
   function key(e) {
     if (e.key === 'Enter' && e.altKey) { act('properties'); return true; }
+    if (Between.key(e, tab?.status === 'connected' && tab.files?.loaded ? { tab: tab.id, dir: tab.files.path } : null, list.selection())) return true;
     const action = e.shiftKey ? { F5: 'duplicate', F6: 'move' }[e.key] : { F2: 'rename', F4: 'edit', Delete: 'delete', F5: 'refresh', Backspace: 'up' }[e.key];
     /* Alt+F4 closes the window; it must not open an editor on the way. */
     if (action === 'edit' && (e.altKey || e.ctrlKey)) return false;
@@ -489,7 +500,7 @@ const Files = (() => {
     });
     for (const b of document.querySelectorAll('#panel .panel-tools button')) b.addEventListener('click', () => {
       /* Beside This PC the other folder is already chosen. */
-      if (b.dataset.act === 'download' && App.localMode()) downloadTo(Local.currentPath());
+      if (b.dataset.act === 'download' && App.localMode()) across();
       else act(b.dataset.act, b);
     });
     watchPathBox($('#path'));
@@ -506,7 +517,7 @@ const Files = (() => {
       const i = list.rowIndex(e);
       const entry = i >= 0 ? tab.files.view[i] : null;
       if (!entry || !isDir(entry)) return null;
-      if (Drag.data?.side === 'remote' && (Drag.data.dir !== tab.files.path || Drag.data.names.includes(entry.name))) return null;
+      if (Drag.data?.side === 'remote' && Drag.data.tabId === tab.id && (Drag.data.dir !== tab.files.path || Drag.data.names.includes(entry.name))) return null;
       return { row: e.target.closest('.file'), path: join(tab.files.path, entry.name) };
     };
     const clear = () => {
@@ -516,6 +527,7 @@ const Files = (() => {
     document.addEventListener('dragend', clear);
     const isFileDrag = (e) => e.dataTransfer?.types.includes('Files');
     const internal = (e) => (e.dataTransfer?.types.includes(Drag.type) ? Drag.data : null);
+    const fromOther = (data) => Between.on() && data?.side === 'remote' && data.tabId !== tab.id;
     panel.addEventListener('dragover', (e) => {
       const data = internal(e);
       if (!isFileDrag(e) && !data) return;
@@ -523,6 +535,10 @@ const Files = (() => {
       clear();
       let effect = 'none';
       if (ready() && data?.side === 'local') {
+        effect = 'copy';
+        const folder = folderAt(e);
+        if (folder) folder.row.classList.add('drop'); else panel.classList.add('dropping');
+      } else if (ready() && fromOther(data)) {
         effect = 'copy';
         const folder = folderAt(e);
         if (folder) folder.row.classList.add('drop'); else panel.classList.add('dropping');
@@ -535,7 +551,7 @@ const Files = (() => {
       }
       e.dataTransfer.dropEffect = effect;
       const to = effect === 'none' ? null : folderAt(e)?.path || tab.files.path;
-      Panel.dragHint(to && (effect === 'move' ? 'Move' : 'Copy'), to, e);
+      Panel.dragHint(to && (effect === 'move' ? 'Move' : fromOther(data) ? Between.verb(data.names) : 'Copy'), to, e);
     });
     panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) { clear(); Panel.dragHint(null); } });
     panel.addEventListener('drop', (e) => {
@@ -546,6 +562,7 @@ const Files = (() => {
       const data = internal(e);
       const folder = data && folderAt(e);
       if (data?.side === 'local') uploadFrom(data.dir, data.names, folder?.path);
+      else if (fromOther(data)) Between.send({ tab: data.tabId, dir: data.dir }, { tab: tab.id, dir: folder?.path || tab.files.path }, data.names);
       else if (data?.side === 'remote') { if (folder && data.tabId === tab.id) moveDropped(tab, data.dir, data.names, folder.path); }
       else if (isFileDrag(e) && App.has('transfers') && App.has('drop')) guard(api.uploadDropped(tab.id, tab.files.path, [...e.dataTransfer.files]));
     });
@@ -555,7 +572,7 @@ const Files = (() => {
   const restore = (t, path) => Object.assign(state(t), { path, restore: path });
 
   return {
-    init, show, onStatus, refresh, renderHead, restore,
+    init, show, onStatus, refresh, renderHead, headOf, duplicate: (id, dir, items) => duplicate(items, Tabs.get(id), dir), restore,
     flash: (tabId, paths) => {
       if (tab?.id !== tabId || !tab.files?.loaded) return;
       const names = list.under(tab.files.path, paths);

@@ -62,7 +62,13 @@ async function start(application, env = process.env, port = 4444) {
   const resize = (width, height) => call('POST', `${at}/window/rect`, { width, height });
   const screenshot = async (file) => require('fs').writeFileSync(file, Buffer.from(await call('GET', `${at}/screenshot`), 'base64'));
   const stop = async () => {
-    try { await call('DELETE', at); } finally { driver.kill(); }
+    try { await call('DELETE', at); } finally {
+      /* The next start uses the same port, so this one waits until the driver has gone. */
+      const gone = new Promise((r) => driver.once('exit', r));
+      driver.kill();
+      await gone;
+      await sleep(500);
+    }
   };
   return { run, until, type, press, drag, resize, screenshot, stop };
 }

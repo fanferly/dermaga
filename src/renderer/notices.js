@@ -53,19 +53,20 @@ const Notices = (() => {
     const name = Panel.clean(jobs[0].name);
     const where = Panel.clean(server);
     const up = dir === 'up';
+    const copied = dir === 'copy';
     if (failed) {
-      const way = up ? 'uploaded to' : 'downloaded from';
+      const way = up ? 'uploaded to' : copied ? 'copied to' : 'downloaded from';
       const text = jobs.length === 1 ? `${name} was not ${way} ${where}`
         : !done.length ? `${failed} files were not ${way} ${where}`
         : `${done.length} of ${jobs.length} files ${way} ${where}; ${failed} failed`;
       toast(text, 'error', showPanel);
     } else {
       const what = done.length === 1 ? name : `${done.length} files`;
-      const text = up ? `${what} uploaded to ${where}` : `${what} downloaded to ${Panel.clean(commonFolder(done.map((j) => j.dst)))}`;
+      const text = up || copied ? `${what} ${up ? 'uploaded' : 'copied'} to ${where}` : `${what} downloaded to ${Panel.clean(commonFolder(done.map((j) => j.dst)))}`;
       toast(done.length === 1 ? `${text}, ${time(Date.now())}` : text, 'ok');
     }
     if (!done.length) return;
-    last(`${done.length === 1 ? Panel.clean(done[0].name) : `${done.length} files`} ${up ? 'uploaded' : 'downloaded'}`);
+    last(`${done.length === 1 ? Panel.clean(done[0].name) : `${done.length} files`} ${up ? 'uploaded' : copied ? 'copied' : 'downloaded'}`);
   }
 
   function flush(tabId) {
@@ -75,13 +76,13 @@ const Notices = (() => {
     if (document.querySelector('dialog[open]')) { batch.timer = setTimeout(flush, WAIT, tabId); return; }
     if (Transfers.busy(tabId)) return;
     batches.delete(tabId);
-    for (const dir of ['up', 'down']) {
+    for (const dir of ['up', 'down', 'copy']) {
       const jobs = [...batch.ended.values()].filter((j) => j.dir === dir);
       if (!jobs.length) continue;
       tell(batch.server, dir, jobs);
       const paths = jobs.filter((j) => j.state === 'done').map((j) => j.dst);
-      if (dir === 'up') Files.flash(tabId, paths);
-      else Local.flash(paths);
+      if (dir === 'down') Local.flash(paths);
+      else { Files.flash(tabId, paths); Local.arrived(tabId, paths); }
     }
   }
 

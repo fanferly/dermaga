@@ -35,7 +35,7 @@ fn missing() -> Vec<&'static str> {
     all
 }
 /// What the page offers only where the program says it can.
-const CAN: [&str; 3] = ["changelog", "system", "notices"];
+const CAN: [&str; 4] = ["changelog", "system", "notices", "copy-servers"];
 /// The one page the program opens in the browser; the webpage cannot name another.
 pub const CHANGELOG_URL: &str = "https://github.com/fanferly/dermaga/blob/rust/rust/CHANGELOG.md";
 pub const UNAVAILABLE: &str = "Not available in this version yet";

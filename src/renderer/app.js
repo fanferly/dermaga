@@ -114,7 +114,8 @@ App.save = async (patch) => {
     if (!listsReady) return;
     /* Delete, like the key, needs something chosen. */
     $('[data-act=delete]').disabled = !Files.ready() || !Files.selectedNames().length;
-    $('[data-local=delete]').disabled = !Local.selectedNames().length;
+    const other = Local.away();
+    $('[data-local=delete]').disabled = !!other || !Local.selectedNames().length;
     const local = App.localMode();
     const download = $('[data-act=download]');
     const upload = $('[data-local=upload]');
@@ -123,6 +124,12 @@ App.save = async (patch) => {
     download.classList.toggle('labelled', local);
     $('.tool-label', download).hidden = !local;
     const remote = Files.current()?.path;
+    /* With another server on the left, the two arrows copy, and say to which. */
+    const right = other ? Panel.clean(Tabs.current()?.title) : '';
+    $('.tool-label', upload).textContent = other ? `Copy to ${right}` : 'Upload';
+    upload.setAttribute('aria-label', other ? `Copy to ${right}` : 'Upload');
+    $('.tool-label', download).textContent = other ? `Copy to ${Panel.clean(other.title)}` : 'Download';
+    download.setAttribute('aria-label', other ? `Copy to ${Panel.clean(other.title)}` : 'Download');
     $('[data-act=upload]').title = remote ? `Upload files or folders to ${Panel.clean(remote)}` : 'Upload files or folders';
     if (!local) {
       download.title = 'Download selected';
@@ -134,6 +141,14 @@ App.save = async (patch) => {
       button.title = why || what;
     };
     const connected = Files.ready() ? '' : 'Connect to a server first';
+    if (other) {
+      set(upload, connected || (Local.selectedNames().length ? '' : `Select files or folders on ${Panel.clean(other.title)} to copy them`),
+        `Copy to ${right}: ${Panel.clean(remote || '')}`);
+      set(download, connected || (other.path ? '' : `Open a folder on ${Panel.clean(other.title)} first`) ||
+        (Files.selectedNames().length ? '' : `Select files or folders on ${right} to copy them`),
+      `Copy to ${Panel.clean(other.title)}: ${Panel.clean(other.path || '')}`);
+      return Panel.fitAll();
+    }
     set(upload, connected || (Local.selectedNames().length ? '' : 'Select files or folders on This PC to upload them'),
       `Upload to ${Panel.clean(remote || '')}`);
     set(download, connected || (Local.currentPath() ? '' : 'Open a folder on This PC first') ||

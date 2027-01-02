@@ -851,6 +851,7 @@ const Tabs = (() => {
     App.status();
     if (tab.shell) Local.onStatus(tab);
     else Files.onStatus(tab);
+    if (status !== 'connected') Local.lost(id, tab.title);
     if (status === 'connected' && id === active && !over && !document.querySelector('dialog')) tab.term.focus();
   }
 
@@ -883,6 +884,7 @@ const Tabs = (() => {
     tab.closing = true;
     const installing = tab.status === 'connecting' && tab.note.startsWith('Installing');
     const busy = Transfers.busy(id);
+    const feeding = !busy && Transfers.feeding(id);
     const unsaved = await api.unsavedEdits(id).catch(() => 0);
     /* A local terminal is only asked about when something would be cut off. */
     const running = tab.shell ? await api.terminalBusy(id).catch(() => true) : false;
@@ -891,10 +893,11 @@ const Tabs = (() => {
         ? 'Programs inside the distribution cannot be checked from here. Closing the tab ends the terminal and what runs in it.'
         : 'A program is still running in this terminal. Closing the tab ends it.';
       if (!(await confirmBox(`Close "${tab.title}"?`, [el('p', { text })], 'Close tab', true))) { tab.closing = false; return; }
-    } else if (!tab.shell && (busy || unsaved || installing || tab.status === 'connected')) {
+    } else if (!tab.shell && (busy || feeding || unsaved || installing || tab.status === 'connected')) {
       const lines = [];
       if (unsaved) lines.push(`${unsaved} edited file${unsaved === 1 ? ' is' : 's are'} not uploaded. The local cop${unsaved === 1 ? 'y is' : 'ies are'} kept.`);
       if (busy) lines.push('File transfers are still running and will be cancelled.');
+      else if (feeding) lines.push('Files are still being copied from this server. The copy will stop.');
       else if (installing) lines.push('openssh-server is still being installed. The installation carries on without this tab.');
       else if (!unsaved) lines.push('The session is still connected.');
       if (!(await confirmBox(`Close "${tab.title}"?`, lines.map((text) => el('p', { text })), 'Close tab', true))) { tab.closing = false; return; }
@@ -912,6 +915,7 @@ const Tabs = (() => {
     tab.pane.remove();
     tab.node.remove();
     Transfers.drop(id);
+    Local.lost(id, tab.title);
     if (active === id) activate(other || order[Math.min(index, order.length - 1)] || null);
     else if (other) activate(active);
     else renderTabs();

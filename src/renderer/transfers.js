@@ -45,7 +45,7 @@ const Transfers = (() => {
       }
       /* Show newly uploaded files when their folder is on screen. */
       const shown = Files.current();
-      if (job.dir === 'up' && job.state !== 'queued' && job.state !== 'active' && job.state !== 'paused' && before?.state !== job.state &&
+      if (job.dir !== 'down' && job.state !== 'queued' && job.state !== 'active' && job.state !== 'paused' && before?.state !== job.state &&
           shown?.tabId === tabId && job.dst.startsWith(`${shown.path.replace(/\/$/, '')}/`)) {
         clearTimeout(refreshTimer);
         refreshTimer = setTimeout(Files.refresh, 300);
@@ -167,11 +167,12 @@ const Transfers = (() => {
       const p = row.parts;
       const percent = job.state === 'done' ? 100 : job.size ? Math.floor((job.done / job.size) * 100) : 0;
       row.node.className = `transfer ${job.state}`;
-      p.arrow.textContent = job.dir === 'up' ? '↑' : '↓';
-      p.arrow.title = job.dir === 'up' ? 'Upload' : 'Download';
+      p.arrow.textContent = { up: '↑', down: '↓', copy: '⇄' }[job.dir];
+      p.arrow.title = { up: 'Upload', down: 'Download', copy: 'Copy between servers' }[job.dir];
       p.name.textContent = Panel.clean(job.name);
       p.name.title = Panel.clean(`${job.src}`) + '\n→ ' + Panel.clean(job.dst);
-      p.server.textContent = job.server;
+      p.server.textContent = job.dir === 'copy' ? `${Panel.clean(job.from)} → ${job.server}` : job.server;
+      p.server.title = p.server.textContent;
       p.bar.value = percent;
       const moving = job.state === 'active' || job.state === 'paused';
       p.size.textContent = moving ? `${percent}% of ${formatSize(job.size)}` : job.size || job.state === 'done' ? formatSize(job.size) : '';
@@ -244,5 +245,7 @@ const Transfers = (() => {
     shown: () => render(),
     count: () => jobs.size,
     busy: (tabId) => [...jobs.values()].some((j) => j.tabId === tabId && FILTERS.active(j)),
+    /* A copy that reads from the server of this tab is still under way. */
+    feeding: (tabId) => [...jobs.values()].some((j) => j.fromTab === tabId && FILTERS.active(j)),
   };
 })();

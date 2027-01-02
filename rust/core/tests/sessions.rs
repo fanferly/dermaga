@@ -498,7 +498,7 @@ async fn the_one_web_page_the_program_opens() {
     /* Whatever the webpage passes, the address is the program's own. */
     h.ok("about:changelog", json!(["https://example.test/"])).await;
     assert_eq!(*h.host.revealed.lock().unwrap(), [std::path::PathBuf::from(dermaga_next_core::api::CHANGELOG_URL)]);
-    assert_eq!(h.ok("app:info", json!([])).await["can"], json!(["changelog", "system", "notices"]));
+    assert_eq!(h.ok("app:info", json!([])).await["can"], json!(["changelog", "system", "notices", "copy-servers"]));
     std::fs::remove_dir_all(data).unwrap();
 }
 

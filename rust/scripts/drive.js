@@ -21,6 +21,7 @@ const path = require('path');
 const { spawn, execFileSync, spawnSync } = require('child_process');
 const { start, sleep, ROWS } = require('./webdriver');
 const filesAndMore = require('./drive-files');
+const between = require('./drive-copy');
 const { part, check, LAYOUT } = require('./parts');
 const { pages, emptyPages, watchSplash } = require('./drive-pages');
 
@@ -126,8 +127,9 @@ function makeOldProfile(dir, sshd) {
   write('known_hosts.json', {});
 }
 
+const server = () => (fake ? require('./test-server').startServer() : require('../../test/sshd').startSshd());
+
 async function environment() {
-  const server = () => (fake ? require('./test-server').startServer() : require('../../test/sshd').startSshd());
   if (windows) {
     const { APPDATA, LOCALAPPDATA } = process.env;
     const old = path.join(APPDATA, 'Dermaga');
@@ -496,6 +498,8 @@ async function main() {
       assert.strictEqual(await w.run("return !!document.querySelector('dialog[open]')"), false, 'no question the second time');
       await shot(w, '16-reconnected');
       await filesAndMore({ w, p, env, out, shot });
+      await closeTabs(w, p);
+      await between({ w, p, env, shot, server });
     }
     const second = await w.run('return window.dermaga.startupInfo();');
     fs.writeFileSync(path.join(out, 'start-second.txt'), second.text);

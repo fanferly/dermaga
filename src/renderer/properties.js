@@ -149,7 +149,7 @@ const Properties = (() => {
   const rights = (e) => `${Columns.permissions(e)} (${octal(e.mode)})`;
   const when = (t) => (t ? new Date(t * 1000).toLocaleString('en-GB') : '');
 
-  /* what: {dir, name, entry from the listing or null}. changed() after new permissions. */
+  /* what: {dir, name, entry from the listing or null}. changed() after new permissions; without it they are only shown. */
   async function remote(tabId, { dir, name, entry }, changed) {
     let found;
     try { found = await api.fileInfo(tabId, dir, name); } catch (e) { return toast(e.message); }
@@ -157,7 +157,7 @@ const Properties = (() => {
     const path = dir.endsWith('/') ? dir + name : `${dir}/${name}`;
     const stops = [];
     const change = el('button', { type: 'button', text: 'Change…', 'aria-label': 'Change permissions' });
-    const mode = row('Permissions', rights(e), change);
+    const mode = row('Permissions', rights(e), changed ? change : null);
     change.addEventListener('click', async () => {
       const next = await permissions([e]);
       if (next === null) return;

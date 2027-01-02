@@ -17,6 +17,9 @@ beside Dermaga 0.6.0 and does not change its data.
 - One message when an upload, a download or the saving of an edited file is done or fails; what has
   arrived lights up in the file list. A notification also comes for these while the window is not in
   front.
+- Copy files from one server to another: Ctrl+C and Ctrl+V, "Copy to server" in the menu, or "This PC"
+  switched to another open server, with arrows and dragging between the two. The files pass through the
+  app's memory only, nothing is saved on your computer, and the servers never log in to each other.
 
 ## 0.2.0
 

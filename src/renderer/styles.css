@@ -285,6 +285,9 @@ body.dragging-items, body.dragging-items * { cursor: grabbing !important; }
 /* Delete stands apart, at the end. */
 .tool-sep { width: 1px; height: 18px; align-self: center; background: var(--line); }
 #panel .tool-sep, #localpanel .tool-sep { margin-left: auto; }
+/* "This PC ▾": what the left panel shows can be chosen. */
+#localpanel button#local-place { flex: none; width: 20px; height: 20px; padding: 0; margin-left: -6px; }
+.panel-tools .tool-label { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-sep:has(+ .over) { display: none; }
 button.link { background: none; border: 0; padding: 0; color: var(--spark); text-decoration: underline; cursor: pointer; }
 .panel-tools.tight .tool-label { display: none; }
