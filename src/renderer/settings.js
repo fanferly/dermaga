@@ -59,7 +59,7 @@ const Settings = (() => {
     const s = App.settings;
     return [heading('Transfers'),
       choose('Files at the same time', ['1', '2', '3', '4'].map((n) => [n, n]), String(s.concurrency), (v) => App.save({ concurrency: Number(v) })),
-      check('Tell me when a long transfer ends', s.notifyTransfers !== false, (on) => App.save({ notifyTransfers: on }),
+      check(App.can('notices') ? 'Notify me when transfers and saves end while I am elsewhere' : 'Tell me when a long transfer ends', s.notifyTransfers !== false, (on) => App.save({ notifyTransfers: on }),
         `A ${App.info.platform === 'win32' ? 'Windows' : 'desktop'} notification, only while ${BRAND.name} is in the background`)];
   }
 

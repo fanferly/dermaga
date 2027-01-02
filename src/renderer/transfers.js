@@ -39,6 +39,7 @@ const Transfers = (() => {
       const before = jobs.get(key);
       added ||= !before;
       jobs.set(key, { ...job, key, tabId, server: tab.title, seq: before?.seq || nextSeq++ });
+      if (before?.state !== job.state) Notices.job(tabId, tab.title, job);
       if ((job.state === 'failed' || job.state === 'incomplete') && before?.state !== job.state) {
         Activity.message(`${job.name}: ${job.error || 'Failed'}`, 'error', { source: tab.title, transfer: true });
       }
@@ -57,6 +58,7 @@ const Transfers = (() => {
       }
     }
     render(added);
+    Notices.settle(tabId);
   }
 
   function guarded(key, name, label, run) {
@@ -199,6 +201,7 @@ const Transfers = (() => {
 
   function drop(tabId) {
     for (const [key, job] of jobs) if (job.tabId === tabId) jobs.delete(key);
+    Notices.drop(tabId);
     render();
   }
 

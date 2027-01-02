@@ -94,13 +94,14 @@ const Editing = (() => {
   }
 
   function update(list) {
-    const before = new Map(edits.map((e) => [e.id, e.uploadedAt]));
+    const before = new Map(edits.map((e) => [e.id, e]));
     edits = list;
     render();
+    for (const e of list) if (before.has(e.id)) Notices.edit(e, before.get(e.id));
     /* The size and time in the server panel are stale after an upload. */
     const shown = Files.current();
     const inFolder = (e) => shown && e.remotePath.slice(0, e.remotePath.lastIndexOf('/') || 1) === shown.path;
-    if (list.some((e) => e.uploadedAt && e.uploadedAt !== before.get(e.id) && inFolder(e))) Files.refresh();
+    if (list.some((e) => e.uploadedAt && e.uploadedAt !== before.get(e.id)?.uploadedAt && inFolder(e))) Files.refresh();
   }
 
   async function init() {

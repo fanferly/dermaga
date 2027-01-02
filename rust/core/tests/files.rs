@@ -156,7 +156,6 @@ async fn files_and_folders_go_both_ways_with_odd_names_and_nothing_left_behind()
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(&path);
     }
-    b.h.app.set_notify_after(Duration::ZERO);
     b.h.send("transfer:clear", json!([b.tab]));
     b.h.seen.lock().unwrap().events.clear();
     b.download(&all).await;

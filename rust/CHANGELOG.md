@@ -12,6 +12,11 @@ beside Dermaga 0.6.0 and does not change its data.
 - The welcome page lists favorites first, then the servers you use often, then the ones used last.
 - "Reopen tabs from last time" on the welcome page: each tab connects when you first open it, with
   the folders and the split as they were.
+- A small picture of the system on tabs, server rows and panel heads. A server's system is found
+  out once you connect.
+- One message when an upload, a download or the saving of an edited file is done or fails; what has
+  arrived lights up in the file list. A notification also comes for these while the window is not in
+  front.
 
 ## 0.2.0
 

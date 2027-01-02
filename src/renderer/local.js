@@ -411,6 +411,11 @@ const Local = (() => {
   const restore = (t, path) => { t.local = newListState({ parent: null, path, restore: path }); };
 
   return { init, show, onStatus, restore,
+    flash: (paths) => {
+      if (!App.localMode() || !state().loaded) return;
+      const names = list.under(state().path, paths);
+      if (names.length) list.flash(state(), names);
+    },
     /* Changed in Settings. */
     followChanged: () => {
       if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.shell && t.status === 'connected') prime(t);

@@ -511,6 +511,8 @@ module.exports = async (ctx) => {
   });
 
   await step('Move is refused for a file being edited', async () => {
+    /* The saves that failed above have said so; their messages stay until closed and lie over the list. */
+    await page().evaluate(() => document.querySelectorAll('#toasts .dismiss').forEach((b) => b.click()));
     await remoteRow('app.conf').click();
     await page().keyboard.press('Shift+F6');
     await page().locator('dialog input').fill(path.join(remote, 'archive'));

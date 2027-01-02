@@ -22,7 +22,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// What the page hides, because this version cannot do it yet.
@@ -36,7 +35,7 @@ fn missing() -> Vec<&'static str> {
     all
 }
 /// What the page offers only where the program says it can.
-const CAN: [&str; 2] = ["changelog", "system"];
+const CAN: [&str; 3] = ["changelog", "system", "notices"];
 /// The one page the program opens in the browser; the webpage cannot name another.
 pub const CHANGELOG_URL: &str = "https://github.com/fanferly/dermaga/blob/rust/rust/CHANGELOG.md";
 pub const UNAVAILABLE: &str = "Not available in this version yet";
@@ -143,7 +142,7 @@ pub struct App {
     jobs: Mutex<HashMap<String, (Option<String>, CancellationToken)>>,
     edits: OnceLock<Arc<crate::edit::Edits>>,
     recovery: tokio::sync::OnceCell<usize>,
-    notify_after: Mutex<Duration>,
+    pace: Mutex<crate::alerts::Pace>,
 }
 
 /// The build of Windows, whose ConPTY the local terminals use. Nothing elsewhere.
@@ -213,7 +212,7 @@ impl App {
             jobs: Default::default(),
             edits: Default::default(),
             recovery: Default::default(),
-            notify_after: Mutex::new(crate::alerts::LONG),
+            pace: Default::default(),
             cfg,
         }))
     }
@@ -293,11 +292,6 @@ impl App {
             c if c.starts_with("transfer:") => self.transfer_message(c, args),
             _ => self.terminal_message(channel, args),
         }
-    }
-
-    /// For tests: how long a batch of transfers takes before its end is announced.
-    pub fn set_notify_after(&self, after: Duration) {
-        *lock(&self.notify_after) = after;
     }
 
     pub(crate) fn info(&self) -> Value {

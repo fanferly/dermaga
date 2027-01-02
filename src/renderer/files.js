@@ -556,6 +556,11 @@ const Files = (() => {
 
   return {
     init, show, onStatus, refresh, renderHead, restore,
+    flash: (tabId, paths) => {
+      if (tab?.id !== tabId || !tab.files?.loaded) return;
+      const names = list.under(tab.files.path, paths);
+      if (names.length) list.flash(tab.files, names);
+    },
     /* Changed in Settings. */
     followChanged: () => {
       if (App.settings.followTerminal) for (const t of Tabs.all()) if (t.status === 'connected') prime(t);

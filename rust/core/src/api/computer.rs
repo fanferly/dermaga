@@ -7,6 +7,7 @@ use super::{arg, lock, text, App, Dialog, INVALID};
 use crate::edit::{self, Edits, Outside, Request};
 use crate::{editors, paths, Result};
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -176,6 +177,8 @@ impl App {
             .get_or_init(|| {
                 let (connect, ask, trash, changed) =
                     (Arc::downgrade(self), Arc::downgrade(self), self.cfg.host.clone(), Arc::downgrade(self));
+                /* How each edit stood: its last upload and its state. */
+                let stood = std::sync::Mutex::new(HashMap::<String, (Value, Value)>::new());
                 Edits::new(
                     self.cfg.data_dir.join("edit"),
                     Outside {
@@ -195,6 +198,10 @@ impl App {
                         trash: Arc::new(move |path| trash.trash(path)),
                         changed: Arc::new(move |list| {
                             if let Some(app) = changed.upgrade() {
+                                for (name, server, ok) in ended_edits(&mut lock(&stood), &list) {
+                                    let (done, failed) = if ok { (vec![name], vec![]) } else { (vec![], vec![name]) };
+                                    app.announce(&done, &failed, &server);
+                                }
                                 app.emit("edit:update", vec![list.into()]);
                             }
                         }),
@@ -323,5 +330,42 @@ impl App {
             }
             _ => Err(super::UNAVAILABLE.into()),
         }
+    }
+}
+
+/* The edits that were uploaded, or could not be, since the list was seen last. */
+fn ended_edits(stood: &mut HashMap<String, (Value, Value)>, list: &[Value]) -> Vec<(String, String, bool)> {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let mut ended = Vec::new();
+    for edit in list {
+        let now = (edit["uploadedAt"].clone(), edit["state"].clone());
+        let Some((uploaded, state)) = stood.insert(text(&edit["id"]), now.clone()) else { continue };
+        let ok = now.0 != uploaded;
+        if ok || (now.1 == "not-uploaded" && state == "uploading") {
+            ended.push((text(&edit["name"]), text(&edit["server"]), ok));
+        }
+    }
+    ended
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ended_edits;
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    #[test]
+    fn an_edit_is_told_once_when_it_is_saved_or_cannot_be() {
+        let mut stood = HashMap::new();
+        let at = |state: &str, uploaded: Option<u64>| {
+            vec![json!({ "id": "e1", "name": "app.conf", "server": "web-01", "state": state, "uploadedAt": uploaded })]
+        };
+        let told = |ok| vec![("app.conf".to_string(), "web-01".to_string(), ok)];
+        assert_eq!(ended_edits(&mut stood, &at("uploaded", Some(1))), [], "left from before");
+        assert_eq!(ended_edits(&mut stood, &at("uploading", Some(1))), []);
+        assert_eq!(ended_edits(&mut stood, &at("uploaded", Some(2))), told(true));
+        assert_eq!(ended_edits(&mut stood, &at("uploading", Some(2))), []);
+        assert_eq!(ended_edits(&mut stood, &at("not-uploaded", Some(2))), told(false));
+        assert_eq!(ended_edits(&mut stood, &at("not-uploaded", Some(2))), []);
     }
 }

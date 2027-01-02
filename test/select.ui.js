@@ -166,6 +166,8 @@ module.exports = async (ctx) => {
     await page().click('[data-act=refresh]');
     await until(async () => (await row(remoteSide, 'two.txt').count()) === 0, 'removed');
     await pause();
+    /* The message about the upload above lies where the files are dropped. */
+    await page().evaluate(() => document.querySelectorAll('#toasts .dismiss').forEach((b) => b.click()));
     await click((await points(localSide, 'two.txt')).name);
     await click((await points(localSide, 'three.txt')).name, ['Control']);
     await drag((await points(localSide, 'three.txt')).date, await below(remoteSide));

@@ -7,8 +7,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// A batch shorter than this needs no notification.
-pub const LONG: Duration = Duration::from_secs(30);
+/// At most one notification in this time; what ends meanwhile is told together.
+const GAP: Duration = Duration::from_secs(5);
 const MAX_NAME: usize = 80;
 
 /* No controls and nothing that turns text round. */
@@ -59,22 +59,20 @@ pub fn text(done: &[String], failed: &[String], server: &str, markup: bool) -> (
     (title.into(), body)
 }
 
-/* When the batch began, and each job of it with its state. */
-type Batch = (Instant, BTreeMap<u64, (String, bool)>);
-
 /// Follows the batches of one queue: from the moment it has work until it has none.
 #[derive(Default)]
 pub struct Watch {
-    batch: Option<Batch>,
+    /* Each job of the batch that has ended, with its state. */
+    batch: Option<BTreeMap<u64, (String, bool)>>,
 }
 
 impl Watch {
-    /// The names done and failed, once a batch that took at least `long` has ended.
-    pub fn update(&mut self, jobs: &[Value], busy: bool, long: Duration) -> Option<(Vec<String>, Vec<String>)> {
+    /// The names done and failed, once a batch has ended.
+    pub fn update(&mut self, jobs: &[Value], busy: bool) -> Option<(Vec<String>, Vec<String>)> {
         if self.batch.is_none() && !busy && jobs.is_empty() {
             return None;
         }
-        let (_, over) = self.batch.get_or_insert_with(|| (Instant::now(), BTreeMap::new()));
+        let over = self.batch.get_or_insert_default();
         for job in jobs {
             let id = job["id"].as_u64().unwrap_or(0);
             let name = || job["name"].as_str().unwrap_or("").to_string();
@@ -88,11 +86,63 @@ impl Watch {
         if busy {
             return None;
         }
-        let (since, over) = self.batch.take()?;
-        if over.is_empty() || since.elapsed() < long {
-            return None;
-        }
+        let over = self.batch.take().filter(|o| !o.is_empty())?;
         let names = |ok: bool| over.values().filter(|j| j.1 == ok).map(|j| j.0.clone()).collect();
         Some((names(true), names(false)))
+    }
+}
+
+/// What waits to be said, so that notifications do not follow each other closely.
+#[derive(Default)]
+pub struct Pace {
+    done: Vec<String>,
+    failed: Vec<String>,
+    servers: Vec<String>,
+    sent: Option<Instant>,
+    waiting: bool,
+}
+
+impl Pace {
+    /// Keeps the names; gives how long to wait before `take`, unless somebody already does.
+    pub fn add(&mut self, done: &[String], failed: &[String], server: &str) -> Option<Duration> {
+        self.done.extend_from_slice(done);
+        self.failed.extend_from_slice(failed);
+        if !self.servers.iter().any(|s| s == server) {
+            self.servers.push(server.into());
+        }
+        if std::mem::replace(&mut self.waiting, true) {
+            return None;
+        }
+        Some(self.sent.map_or(Duration::ZERO, |at| GAP.saturating_sub(at.elapsed())))
+    }
+
+    /// Everything kept: done, failed, and the server or how many of them.
+    pub fn take(&mut self) -> (Vec<String>, Vec<String>, String) {
+        self.waiting = false;
+        self.sent = Some(Instant::now());
+        let servers = std::mem::take(&mut self.servers);
+        let server = match servers.as_slice() {
+            [one] => one.clone(),
+            many => format!("{} servers", many.len()),
+        };
+        (std::mem::take(&mut self.done), std::mem::take(&mut self.failed), server)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pace, GAP};
+    use std::time::Duration;
+
+    #[test]
+    fn what_ends_close_together_is_told_once() {
+        let mut pace = Pace::default();
+        let names = |n: &str| vec![n.to_string()];
+        assert_eq!(pace.add(&names("a"), &[], "web-01"), Some(Duration::ZERO));
+        assert_eq!(pace.take(), (names("a"), vec![], "web-01".into()));
+        let wait = pace.add(&names("b"), &[], "web-01").unwrap();
+        assert!(wait > GAP / 2 && wait <= GAP, "{wait:?}");
+        assert_eq!(pace.add(&[], &names("c"), "db-01"), None);
+        assert_eq!(pace.take(), (names("b"), names("c"), "2 servers".into()));
     }
 }

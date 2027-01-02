@@ -131,7 +131,7 @@ impl App {
         let watch = Mutex::new(Watch::default());
         let updates = Arc::new(move |jobs: Vec<Value>, busy: bool| {
             let Some(app) = weak.upgrade() else { return };
-            let batch = lock(&watch).update(&jobs, busy, *lock(&app.notify_after));
+            let batch = lock(&watch).update(&jobs, busy);
             app.emit("transfer:update", vec![id.clone().into(), jobs.into()]);
             if let Some((done, failed)) = batch {
                 app.announce(&done, &failed, &name);
@@ -144,11 +144,29 @@ impl App {
         Queue::new(Options { sftp, updates, keep_dates, concurrency })
     }
 
-    fn announce(&self, done: &[String], failed: &[String], server: &str) {
+    /// Tells what has ended with a notification of the system, when the window is not in front.
+    pub(super) fn announce(self: &Arc<Self>, done: &[String], failed: &[String], server: &str) {
         let wanted = lock(&self.store).settings().get("notifyTransfers") != Some(&Value::Bool(false));
-        if wanted && !self.cfg.host.focused() {
-            let (title, body) = alerts::text(done, failed, server, cfg!(target_os = "linux"));
-            self.cfg.host.notify(&title, &body);
+        if !wanted || self.cfg.host.focused() {
+            return;
+        }
+        let Some(wait) = lock(&self.pace).add(done, failed, server) else { return };
+        let app = self.clone();
+        let tell = move || {
+            let (done, failed, server) = lock(&app.pace).take();
+            if !app.cfg.host.focused() {
+                let (title, body) = alerts::text(&done, &failed, &server, cfg!(target_os = "linux"));
+                app.cfg.host.notify(&title, &body);
+            }
+        };
+        if wait.is_zero() {
+            tell();
+        } else {
+            /* A thread of its own: edits report from outside the runtime. */
+            std::thread::spawn(move || {
+                std::thread::sleep(wait);
+                tell();
+            });
         }
     }
 

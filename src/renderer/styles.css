@@ -342,6 +342,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--spark); text
 .panel-message.over { top: auto; bottom: 0; background: var(--surface); padding: 4px 12px; }
 .filecount { border-top: 1px solid var(--line); padding: 3px 8px; color: var(--muted); font-size: 11px; min-height: 22px; flex: none; }
 
+.file.arrived { background: rgba(95,211,138,.28); animation: arrived 1.5s ease-in forwards; }
+@keyframes arrived { 70% { background: rgba(95,211,138,.28); } 100% { background: transparent; } }
 .file.drop { background: rgba(56,182,224,.35); box-shadow: inset 0 0 0 1px var(--spark); }
 #local-drive { width: auto; max-width: 90px; height: 28px; padding: 2px 6px; font-size: 12px; background: #22252c; border-color: var(--line); }
 /* A short window keeps the room for the files. */
@@ -368,6 +370,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--spark); text
 .operation .server, .edit-row .server { color: var(--muted); font-size: 12px; }
 #strip-connection { flex: 1 1000 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; padding: 0 10px; color: var(--muted); unicode-bidi: isolate; }
 #strip-update { color: var(--spark); }
+/* The last thing that has arrived: the first to go when the strip is short of room. */
+#strip-last { flex: 0 10000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 10px; color: var(--muted); unicode-bidi: isolate; }
+@media (max-width: 760px) { #strip-last { display: none; } }
 
 #activity { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-top: 1px solid rgba(255,255,255,.14); container-type: inline-size; }
 #activity.float { position: fixed; z-index: 8; left: 0; right: 0; bottom: 28px; box-shadow: 0 -8px 24px rgba(0,0,0,.4); }
@@ -564,6 +569,7 @@ dialog label.import-row > .details { grid-column: 2 / -1; display: flex; flex-wr
 .toast-more { align-self: flex-end; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
 .toast { display: flex; gap: 8px; align-items: flex-start; background: #22252c; border: 1px solid var(--line); border-left: 3px solid var(--spark); border-radius: 10px; padding: 8px 8px 8px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); user-select: text; overflow-wrap: anywhere; }
 .toast.error { border-left-color: var(--rose); }
+.toast.ok { border-left-color: #5fd38a; }
 .toast > span { flex: 1; min-width: 0; align-self: center; }
 .toast .dismiss { flex: none; width: 28px; height: 28px; padding: 0; }
 .toast-action { flex: none; height: 28px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--spark); }

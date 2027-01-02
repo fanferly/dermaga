@@ -51,6 +51,7 @@ function nameLabel(name, mark) {
  */
 function createFileList(o) {
   const ROW = 26;
+  const ARRIVED_MS = 1500;
   /* Pointer movement before a press becomes a selection rectangle, and the scrolling edge. */
   const THRESHOLD = 4;
   const EDGE = 24;
@@ -90,7 +91,7 @@ function createFileList(o) {
       const shape = e.broken ? 'triangle-alert' : `${isDirEntry(e) ? 'folder' : 'file'}${e.type === 'link' ? '-symlink' : ''}`;
       const kind = e.type === 'link' ? (e.broken ? ' (broken link)' : ' (link)') : '';
       const row = el('div', {
-        class: `file${s.selected.has(e.name) ? ' selected' : ''}${i === s.cursor ? ' cursor' : ''}`,
+        class: `file${s.selected.has(e.name) ? ' selected' : ''}${i === s.cursor ? ' cursor' : ''}${s.arrived?.has(e.name) ? ' arrived' : ''}`,
         role: 'option',
         'aria-selected': String(s.selected.has(e.name)),
         'data-index': String(i),
@@ -145,6 +146,24 @@ function createFileList(o) {
     o.columns.sorted(s);
     renderRows();
     renderMessage();
+  }
+
+  /* Lights the rows of what has arrived for a moment; the rows themselves stay in the page. */
+  function flash(s, names) {
+    const light = () => {
+      if (o.state() !== s) return;
+      for (const row of o.space.children) row.classList.toggle('arrived', !!s.arrived?.has(s.view[Number(row.dataset.index)]?.name));
+    };
+    clearTimeout(s.arrivedTimer);
+    s.arrived = new Set(names);
+    light();
+    s.arrivedTimer = setTimeout(() => { s.arrived = null; light(); }, ARRIVED_MS);
+  }
+
+  /* The names, directly in this folder, that lead to these paths. */
+  function under(folder, paths) {
+    const base = /[/\\]$/.test(folder) ? folder.slice(0, -1) : folder;
+    return paths.filter((p) => p.startsWith(base) && /[/\\]/.test(p[base.length] || '')).map((p) => p.slice(base.length + 1).split(/[/\\]/)[0]);
   }
 
   const selection = () => {
@@ -381,5 +400,5 @@ function createFileList(o) {
   }
   o.columns.connect({ sort, redraw: render, view: () => o.state()?.view || [] });
 
-  return { arrange, render, renderRows, renderMessage, selection, select, selectAll, sort, rowIndex };
+  return { arrange, render, renderRows, renderMessage, flash, under, selection, select, selectAll, sort, rowIndex };
 }

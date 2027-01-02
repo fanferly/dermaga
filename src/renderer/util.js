@@ -65,6 +65,7 @@ let onToast = () => {};
 const toast = (() => {
   const SHOWN = 3;
   const INFO_MS = 6000;
+  const OK_MS = 5000;
   let toasts = [];
   let expanded = false;
   const box = $('#toasts');
@@ -121,22 +122,25 @@ const toast = (() => {
   const watch = new ResizeObserver(place);
   for (const bar of bars) watch.observe(bar);
 
-  /* action: {label, run}, a button such as Undo; such a message is never merged with another. */
-  return (message, kind = 'error', action = null) => {
-    onToast(message, kind);
-    let t = !action && toasts.find((x) => x.node.isConnected && x.kind === kind && !x.action && x.message === message);
-    const symbol = kind === 'error' ? '⚠ ' : 'ⓘ ';
+  /*
+   * action: {label, run}, a button such as Undo; such a message is never merged with another.
+   * key: a later message with the same key takes the place of this one and counts up.
+   */
+  return (message, kind = 'error', action = null, key = null) => {
+    if (!action?.quiet) onToast(message, kind);
+    let t = !action && toasts.find((x) => x.node.isConnected && x.kind === kind && !x.action && (key ? x.key === key : x.message === message));
+    const symbol = { error: '⚠ ', ok: '✓ ' }[kind] || 'ⓘ ';
     if (t) {
       t.count++;
       clearTimeout(t.timer);
       toasts = toasts.filter((x) => x !== t);
     } else {
-      t = { message, kind, action, count: 1, text: el('span') };
+      t = { message, kind, action, key, count: 1, text: el('span') };
       t.node = el('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, t.text,
         action ? el('button', { type: 'button', class: 'toast-action', text: action.label, onclick: () => { remove(t); action.run(); } }) : null,
         el('button', { class: 'icon dismiss', title: 'Dismiss', 'aria-label': 'Dismiss', text: '✕', onclick: () => remove(t) }));
     }
-    Object.assign(t, { timer: null, left: action ? INFO_MS * 2 : INFO_MS });
+    Object.assign(t, { message, timer: null, left: kind === 'ok' ? OK_MS : action ? INFO_MS * 2 : INFO_MS });
     t.text.textContent = `${symbol}${message}${t.count > 1 ? ` ×${t.count}` : ''}`;
     box.append(t.node);
     toasts.push(t);
